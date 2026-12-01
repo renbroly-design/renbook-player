@@ -79,6 +79,7 @@ function buildTemplate(t, actions, current) {
         cmd('menu.view.library', 'focus-library', 'CmdOrCtrl+L'),
         cmd('menu.view.player', 'focus-player'),
         cmd('menu.view.metadata', 'focus-metadata'),
+        cmd('menu.view.editMetadata', 'edit-metadata'),
         cmd('menu.view.nextRegion', 'next-region', 'F6'),
         cmd('menu.view.previousRegion', 'previous-region', 'Shift+F6'),
         sep,

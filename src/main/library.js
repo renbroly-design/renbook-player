@@ -140,8 +140,38 @@ const MIGRATIONS = [
     ALTER TABLE book_files ADD COLUMN duration REAL;
     ALTER TABLE book_files ADD COLUMN chapters TEXT;
     ALTER TABLE book_files ADD COLUMN title TEXT;
+  `),
+  // 3 : métadonnées complètes et couverture ; « edited » = modifiées à la main (jamais écrasées).
+  (db) => db.exec(`
+    ALTER TABLE books ADD COLUMN publisher TEXT NOT NULL DEFAULT '';
+    ALTER TABLE books ADD COLUMN year TEXT NOT NULL DEFAULT '';
+    ALTER TABLE books ADD COLUMN language TEXT NOT NULL DEFAULT '';
+    ALTER TABLE books ADD COLUMN genre TEXT NOT NULL DEFAULT '';
+    ALTER TABLE books ADD COLUMN description TEXT NOT NULL DEFAULT '';
+    ALTER TABLE books ADD COLUMN cover TEXT;
+    ALTER TABLE books ADD COLUMN metadata_read INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE books ADD COLUMN edited INTEGER NOT NULL DEFAULT 0;
+    CREATE INDEX IF NOT EXISTS books_isbn ON books (isbn);
   `)
 ];
+
+// Champs de métadonnées modifiables, et leur colonne dans la base.
+const META_COLUMNS = {
+  title: 'title', author: 'author', narrator: 'narrator', series: 'series', seriesIndex: 'series_index',
+  publisher: 'publisher', year: 'year', language: 'language', genre: 'genre', description: 'description', isbn: 'isbn'
+};
+
+function metaValues(meta, fallbackTitle) {
+  const out = {};
+  for (const [field, column] of Object.entries(META_COLUMNS)) {
+    let value = meta[field];
+    if (field === 'seriesIndex') value = typeof value === 'number' && Number.isFinite(value) ? value : null;
+    else value = typeof value === 'string' ? value.trim().slice(0, field === 'description' ? 4000 : 500) : '';
+    out[column] = value;
+  }
+  if (!out.title) out.title = fallbackTitle;
+  return out;
+}
 
 function migrate(db) {
   const current = db.prepare('PRAGMA user_version').get().user_version;
@@ -179,6 +209,14 @@ function rowToBook(row, exists) {
     duration: row.duration ?? null,
     volume: row.volume ?? null,
     speed: row.speed ?? null,
+    publisher: row.publisher ?? '',
+    year: row.year ?? '',
+    language: row.language ?? '',
+    genre: row.genre ?? '',
+    description: row.description ?? '',
+    cover: row.cover && exists(row.cover) ? row.cover : null,
+    metadataRead: Boolean(row.metadata_read),
+    edited: Boolean(row.edited),
     fileCount: row.file_count ?? 1,
     missing: !exists(row.path)
   };
@@ -225,7 +263,7 @@ function filterAndSort(books, { search = '', filter = 'all', sort = 'title' } = 
 }
 
 class Library {
-  constructor(file, { platform = process.platform, now = () => Date.now() } = {}) {
+  constructor(file, { platform = process.platform, now = () => Date.now(), readMetadata = null } = {}) {
     if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
     this.db = new DatabaseSync(file);
     this.db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
@@ -233,6 +271,7 @@ class Library {
     migrate(this.db);
     this.platform = platform;
     this.now = now;
+    this.readMetadata = readMetadata; // async (info) → métadonnées ; absent dans certains tests
   }
 
   close() {
@@ -278,13 +317,13 @@ class Library {
       const files = await audioFilesIn(target);
       if (!files.length) return { status: 'unsupported', name };
       const { fingerprint, size } = await fingerprintFiles(files);
-      return { status: 'ok', kind: 'audio', source: 'folder', files, fingerprint, size, title: titleFromName(name), name };
+      return { status: 'ok', kind: 'audio', source: 'folder', path: target, files, fingerprint, size, title: titleFromName(name), name };
     }
     const kind = kindOfFile(target);
     if (kind === 'drm') return { status: 'drm', name };
     if (!kind) return { status: 'unsupported', name };
     const { fingerprint, size } = await fingerprintFiles([target]);
-    return { status: 'ok', kind, source: 'file', files: [target], fingerprint, size, title: titleFromName(name), name };
+    return { status: 'ok', kind, source: 'file', path: target, files: [target], fingerprint, size, title: titleFromName(name), name };
   }
 
   // Importe une liste de chemins. Renvoie un compte rendu détaillé pour l'annonce NVDA.
@@ -317,18 +356,28 @@ class Library {
         report.duplicates.push({ name: info.name, existingTitle: duplicate.title, id: duplicate.id });
         continue;
       }
-      const id = this.insert(target, key, info);
-      report.added.push({ id, title: info.title });
+      const meta = this.readMetadata ? await this.readMetadata(info) : null;
+      // Même ISBN qu'un livre déjà présent : même édition, donc doublon.
+      if (meta && meta.isbn) {
+        const sameIsbn = this.db.prepare('SELECT id, title FROM books WHERE isbn = ? AND kind = ? LIMIT 1').get(meta.isbn, info.kind);
+        if (sameIsbn) {
+          report.duplicates.push({ name: info.name, existingTitle: sameIsbn.title, id: sameIsbn.id });
+          continue;
+        }
+      }
+      const id = this.insert(target, key, info, meta);
+      report.added.push({ id, title: (meta && meta.title) || info.title });
     }
     return report;
   }
 
-  insert(target, key, info) {
+  insert(target, key, info, meta) {
     this.db.exec('BEGIN');
     try {
       const { lastInsertRowid } = this.db.prepare(`
         INSERT INTO books (kind, source, path, path_key, fingerprint, size, title, added_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(info.kind, info.source, path.resolve(target), key, info.fingerprint, info.size, info.title, this.now());
+      if (meta) this.writeMetadata(Number(lastInsertRowid), meta, info.title);
       const addFile = this.db.prepare('INSERT INTO book_files (book_id, position, path) VALUES (?, ?, ?)');
       info.files.forEach((file, index) => addFile.run(lastInsertRowid, index, path.resolve(file)));
       this.db.exec('COMMIT');
@@ -337,6 +386,43 @@ class Library {
       this.db.exec('ROLLBACK');
       throw error;
     }
+  }
+
+  writeMetadata(id, meta, fallbackTitle) {
+    const values = metaValues(meta, fallbackTitle);
+    const columns = Object.keys(values);
+    this.db.prepare(`UPDATE books SET ${columns.map((c) => `${c} = ?`).join(', ')}, cover = ?, metadata_read = 1 WHERE id = ?`)
+      .run(...columns.map((c) => values[c]), meta.cover || null, id);
+  }
+
+  // Modification à la main depuis le panneau Métadonnées : ces valeurs ne seront plus écrasées.
+  updateMetadata(id, fields) {
+    const book = this.get(id);
+    if (!book) return null;
+    const merged = {};
+    for (const field of Object.keys(META_COLUMNS)) merged[field] = field in (fields || {}) ? fields[field] : book[field];
+    const values = metaValues(merged, book.title);
+    const columns = Object.keys(values);
+    this.db.prepare(`UPDATE books SET ${columns.map((c) => `${c} = ?`).join(', ')}, edited = 1 WHERE id = ?`)
+      .run(...columns.map((c) => values[c]), id);
+    return this.get(id);
+  }
+
+  // Relit les métadonnées depuis le fichier d'origine (annule les modifications à la main).
+  async rereadMetadata(id) {
+    const book = this.get(id);
+    if (!book || book.missing || !this.readMetadata) return null;
+    const info = await this.describe(book.path);
+    if (info.status !== 'ok') return null;
+    const meta = await this.readMetadata(info);
+    this.writeMetadata(id, meta, info.title);
+    this.db.prepare('UPDATE books SET edited = 0 WHERE id = ?').run(id);
+    return this.get(id);
+  }
+
+  // Livres importés avant la lecture des métadonnées (étapes 2 et 3) : à compléter.
+  pendingMetadata() {
+    return this.all().filter((b) => !b.metadataRead && !b.missing && !b.edited).map((b) => b.id);
   }
 
   // Prépare un livre pour la lecture : durée et chapitres de chaque fichier, analysés une seule fois

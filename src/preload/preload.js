@@ -19,6 +19,9 @@ contextBridge.exposeInMainWorld('renbook', {
   // Glisser-déposer : le chemin d'un fichier déposé n'est lisible qu'ici.
   importDropped: (files) => ipcRenderer.invoke('library:import-paths', Array.from(files, (f) => webUtils.getPathForFile(f))),
   removeBook: (id) => ipcRenderer.invoke('library:remove', id),
+  updateMetadata: (id, fields) => ipcRenderer.invoke('library:update-metadata', id, fields),
+  rereadMetadata: (id) => ipcRenderer.invoke('library:reread-metadata', id),
+  onLibraryChanged: (callback) => subscribe('library:changed', callback),
   relocateBook: (id) => ipcRenderer.invoke('library:relocate', id),
   openBook: (id) => ipcRenderer.invoke('player:open', id),
   savePlayback: (state) => ipcRenderer.invoke('player:save', state),

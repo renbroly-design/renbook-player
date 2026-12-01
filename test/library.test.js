@@ -268,3 +268,71 @@ test('une bibliothèque de l\'étape 2 est mise à jour sans perte', async () =>
   assert.equal(book.duration, null);
   lib.close();
 });
+
+// --- Métadonnées -------------------------------------------------------------------
+
+const fakeReader = (byName) => async (info) => ({
+  title: '', author: '', narrator: '', series: '', seriesIndex: null, publisher: '', year: '', language: '', genre: '', description: '', isbn: '', cover: null,
+  ...(byName[path.basename(info.path)] || {})
+});
+
+test('les métadonnées lues à l\'import remplacent le nom du fichier', async () => {
+  const dir = tempDir();
+  const lib = newLibrary(dir, { readMetadata: fakeReader({ 'dune_vf.m4b': { title: 'Dune', author: 'Frank Herbert', series: 'Dune', seriesIndex: 1 } }) });
+  const report = await lib.importPaths([write(path.join(dir, 'dune_vf.m4b'), 'x'), write(path.join(dir, 'Sans_tag.mp3'), 'y')]);
+  assert.deepEqual(report.added.map((a) => a.title), ['Dune', 'Sans tag']);
+  const dune = lib.all().find((b) => b.title === 'Dune');
+  assert.equal(dune.author, 'Frank Herbert');
+  assert.equal(dune.seriesIndex, 1);
+  assert.equal(dune.metadataRead, true);
+  lib.close();
+});
+
+test('anti-doublons par ISBN : même édition dans un autre fichier', async () => {
+  const dir = tempDir();
+  const lib = newLibrary(dir, { readMetadata: fakeReader({ 'a.epub': { title: 'Dune', isbn: '9780441013593' }, 'b.epub': { title: 'Dune (copie)', isbn: '9780441013593' } }) });
+  await lib.importPaths([write(path.join(dir, 'a.epub'), 'contenu A')]);
+  const report = await lib.importPaths([write(path.join(dir, 'b.epub'), 'contenu B différent')]);
+  assert.equal(report.added.length, 0);
+  assert.equal(report.duplicates[0].existingTitle, 'Dune');
+  lib.close();
+});
+
+test('modification à la main, puis relecture depuis le fichier', async () => {
+  const dir = tempDir();
+  const lib = newLibrary(dir, { readMetadata: fakeReader({ 'livre.mp3': { title: 'Titre du fichier', author: 'Auteur' } }) });
+  const { added: [{ id }] } = await lib.importPaths([write(path.join(dir, 'livre.mp3'), 'x')]);
+  const edited = lib.updateMetadata(id, { title: 'Mon titre', narrator: 'Moi', seriesIndex: 3, inconnu: 'ignoré' });
+  assert.equal(edited.title, 'Mon titre');
+  assert.equal(edited.author, 'Auteur', 'les champs non envoyés sont gardés');
+  assert.equal(edited.narrator, 'Moi');
+  assert.equal(edited.seriesIndex, 3);
+  assert.equal(edited.edited, true);
+  assert.deepEqual(lib.pendingMetadata(), []);
+  const reread = await lib.rereadMetadata(id);
+  assert.equal(reread.title, 'Titre du fichier');
+  assert.equal(reread.narrator, '');
+  assert.equal(reread.edited, false);
+  lib.close();
+});
+
+test('titre vide refusé : le titre précédent est gardé', async () => {
+  const dir = tempDir();
+  const lib = newLibrary(dir);
+  const { added: [{ id }] } = await lib.importPaths([write(path.join(dir, 'Livre.mp3'), 'x')]);
+  assert.equal(lib.updateMetadata(id, { title: '   ' }).title, 'Livre');
+  lib.close();
+});
+
+test('livres importés sans métadonnées : à compléter en arrière-plan', async () => {
+  const dir = tempDir();
+  const first = newLibrary(dir);
+  const { added: [{ id }] } = await first.importPaths([write(path.join(dir, 'livre.mp3'), 'x')]);
+  assert.deepEqual(first.pendingMetadata(), [id]);
+  first.close();
+  const lib = newLibrary(dir, { readMetadata: fakeReader({ 'livre.mp3': { title: 'Vrai titre' } }) });
+  await lib.rereadMetadata(id);
+  assert.equal(lib.get(id).title, 'Vrai titre');
+  assert.deepEqual(lib.pendingMetadata(), []);
+  lib.close();
+});

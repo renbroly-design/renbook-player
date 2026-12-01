@@ -11,6 +11,7 @@ const { SettingsStore, adoptInstallerLanguage } = require('./settings');
 const { buildTemplate } = require('./menu');
 const { Library, AUDIO_EXTENSIONS, TEXT_EXTENSIONS } = require('./library');
 const media = require('./media');
+const metadata = require('./metadata');
 
 let mainWindow = null;
 let settings = null;
@@ -157,8 +158,36 @@ async function chooseAndRelocate(id) {
 }
 
 // Sert un fichier audio par morceaux (en-tête Range), pour pouvoir avancer et reculer dans le fichier.
+function coversDir() {
+  return path.join(app.getPath('userData'), 'cache', 'covers');
+}
+
+// Livre tel qu'envoyé à l'interface : la couverture devient une adresse affichable.
+function publicBook(book) {
+  if (!book) return book;
+  let coverUrl = null;
+  if (book.cover) {
+    let version = 0;
+    try { version = Math.round(fs.statSync(book.cover).mtimeMs); } catch { /* sans importance */ }
+    coverUrl = `${MEDIA_SCHEME}://cover/${path.basename(book.cover)}?v=${version}`;
+  }
+  return { ...book, coverUrl };
+}
+
+async function serveCover(name) {
+  // Uniquement les images du cache des couvertures, nommées par Renbook Player.
+  if (!/^[0-9a-z]{8,64}\.jpg$/i.test(name)) return new Response(null, { status: 404 });
+  try {
+    const data = await fs.promises.readFile(path.join(coversDir(), name));
+    return new Response(data, { status: 200, headers: { 'Content-Type': 'image/jpeg', 'Access-Control-Allow-Origin': '*' } });
+  } catch {
+    return new Response(null, { status: 404 });
+  }
+}
+
 async function serveMedia(request) {
   const url = new URL(request.url);
+  if (url.host === 'cover') return serveCover(url.pathname.replace(/^\//, ''));
   const file = mediaTokens.get(url.pathname.replace(/^\//, ''));
   if (!file) return new Response(null, { status: 404 });
   let size;
@@ -215,14 +244,28 @@ async function openBook(id) {
     files.push({ url: `${MEDIA_SCHEME}://media/${token}`, duration: file.duration, title: file.title, chapters: file.chapters });
   }
   settings.update({ lastBookId: book.id });
-  return { status: 'ok', book: prepared.book, files };
+  return { status: 'ok', book: publicBook(prepared.book), files };
+}
+
+// Livres importés avant l'étape 4 : leurs métadonnées sont lues en arrière-plan, sans bloquer.
+async function completeMetadata() {
+  const pending = library.pendingMetadata();
+  for (const [index, id] of pending.entries()) {
+    try { await library.rereadMetadata(id); } catch { /* livre illisible : on passe au suivant */ }
+    if ((index + 1) % 5 === 0 || index === pending.length - 1) send('library:changed');
+  }
 }
 
 function registerIpc() {
   ipcMain.handle('app:get-state', () => interfaceState());
   ipcMain.handle('settings:update', (_event, changes) => updateSettings(changes));
-  ipcMain.handle('library:query', (_event, options) => library.query(options || {}));
-  ipcMain.handle('library:get', (_event, id) => library.get(Number(id)));
+  ipcMain.handle('library:query', (_event, options) => {
+    const result = library.query(options || {});
+    return { ...result, books: result.books.map(publicBook) };
+  });
+  ipcMain.handle('library:get', (_event, id) => publicBook(library.get(Number(id))));
+  ipcMain.handle('library:update-metadata', (_event, id, fields) => publicBook(library.updateMetadata(Number(id), fields || {})));
+  ipcMain.handle('library:reread-metadata', async (_event, id) => publicBook(await library.rereadMetadata(Number(id))));
   ipcMain.handle('library:import', (_event, kind) => chooseAndImport(String(kind)));
   // Glisser-déposer : chemins de fichiers déposés par l'utilisateur dans la fenêtre.
   ipcMain.handle('library:import-paths', (_event, paths) => {
@@ -280,6 +323,7 @@ function createWindow() {
   mainWindow.once('ready-to-show', () => {
     applyZoom();
     mainWindow.show();
+    completeMetadata();
   });
   mainWindow.on('close', (event) => {
     if (closeConfirmed) return;
@@ -311,7 +355,9 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     settings = new SettingsStore(app.getPath('userData'));
     adoptInstallerLanguage(settings, app.getPath('userData'));
-    library = new Library(path.join(app.getPath('userData'), 'renbook.db'));
+    library = new Library(path.join(app.getPath('userData'), 'renbook.db'), {
+      readMetadata: (info) => metadata.read(info, { coversDir: coversDir() })
+    });
     nativeTheme.themeSource = settings.get().theme;
     hardenSession();
     protocol.handle(MEDIA_SCHEME, serveMedia);
