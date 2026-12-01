@@ -7,6 +7,7 @@ Renbook Player is licensed under PolyForm Strict 1.0.0 (see `LICENSE.md`). The c
 | Composant | Version | Licence | Source |
 | --- | --- | --- | --- |
 | Electron | 45.5.0 | MIT | https://github.com/electron/electron |
+| SQLite (inclus dans Electron, module node:sqlite) | 3.x | Domaine public | https://sqlite.org/copyright.html |
 | NSIS (installateur, via electron-builder) | 3.x | zlib/libpng | https://nsis.sourceforge.io |
 
 Electron inclut Chromium et d'autres composants ; leurs licences sont fournies avec Electron (fichier `LICENSES.chromium.html`).

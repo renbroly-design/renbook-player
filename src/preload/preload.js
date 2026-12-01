@@ -1,7 +1,7 @@
 'use strict';
 
 // Seul pont entre l'interface et le système : une liste fermée de fonctions.
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 function subscribe(channel, callback) {
   const listener = (_event, payload) => callback(payload);
@@ -13,6 +13,13 @@ contextBridge.exposeInMainWorld('renbook', {
   getState: () => ipcRenderer.invoke('app:get-state'),
   updateSettings: (changes) => ipcRenderer.invoke('settings:update', changes),
   getLegal: () => ipcRenderer.invoke('legal:get'),
+  queryLibrary: (options) => ipcRenderer.invoke('library:query', options),
+  getBook: (id) => ipcRenderer.invoke('library:get', id),
+  importBooks: (kind) => ipcRenderer.invoke('library:import', kind),
+  // Glisser-déposer : le chemin d'un fichier déposé n'est lisible qu'ici.
+  importDropped: (files) => ipcRenderer.invoke('library:import-paths', Array.from(files, (f) => webUtils.getPathForFile(f))),
+  removeBook: (id) => ipcRenderer.invoke('library:remove', id),
+  relocateBook: (id) => ipcRenderer.invoke('library:relocate', id),
   onCommand: (callback) => subscribe('app:command', callback),
   onState: (callback) => subscribe('app:state', callback)
 });

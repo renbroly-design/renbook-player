@@ -47,9 +47,17 @@
           </select>
         </div>
       </div>
-      <h3 id="book-list-title" class="visually-hidden" data-i18n="library.books">Livres</h3>
-      <ul id="book-list" class="plain-list" aria-labelledby="book-list-title"></ul>
-      <p id="library-empty" class="empty" data-i18n="library.empty">Votre bibliothèque est vide. Importez un livre depuis le menu Fichier, ou avec Ctrl+O.</p>
+      <p id="library-count" class="hint" aria-hidden="true"></p>
+      <label for="book-list" id="book-list-label" data-i18n="library.books">Livres</label>
+      <select id="book-list" size="12" aria-describedby="book-list-hint"></select>
+      <p id="book-list-hint" class="hint" data-i18n="library.listHint">Entrée pour ouvrir, Suppr pour retirer de la bibliothèque.</p>
+      <div class="button-row" id="book-actions">
+        <button type="button" id="book-open" data-i18n="library.open">Ouvrir</button>
+        <button type="button" id="book-relocate" data-i18n="library.relocate" hidden>Localiser le fichier…</button>
+        <button type="button" id="book-remove" data-i18n="library.remove">Retirer de la bibliothèque…</button>
+      </div>
+      <p id="library-empty" class="empty" data-i18n="library.empty">Votre bibliothèque est vide. Importez un livre depuis le menu Fichier, avec Ctrl+O, ou en déposant des fichiers dans la fenêtre.</p>
+      <p id="library-no-result" class="empty" data-i18n="library.noResult" hidden>Aucun livre ne correspond à la recherche ou au filtre.</p>
     </section>
 
     <!-- Lecteur -->
@@ -96,7 +104,8 @@
     <!-- Métadonnées -->
     <aside id="region-metadata" class="region" tabindex="-1" aria-labelledby="metadata-title">
       <h2 id="metadata-title" data-i18n="region.metadata">Métadonnées</h2>
-      <p class="empty" data-i18n="metadata.empty">Aucun livre sélectionné.</p>
+      <p id="metadata-empty" class="empty" data-i18n="metadata.empty">Aucun livre sélectionné.</p>
+      <dl id="metadata-list" class="metadata" hidden></dl>
     </aside>
 
     <!-- Texte du livre : affiché à l'étape 6, pour les livres texte. -->
@@ -149,6 +158,18 @@
       <div class="dialog-buttons">
         <button type="submit" value="save" data-i18n="settings.save">Enregistrer</button>
         <button type="submit" value="cancel" data-i18n="settings.cancel">Annuler</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Confirmation avant de retirer un livre. -->
+  <dialog id="remove-dialog" aria-labelledby="remove-title" aria-describedby="remove-desc">
+    <form method="dialog">
+      <h2 id="remove-title" data-i18n="remove.title">Retirer de la bibliothèque</h2>
+      <p id="remove-desc"></p>
+      <div class="dialog-buttons">
+        <button type="submit" value="remove" data-i18n="remove.confirm">Retirer</button>
+        <button type="submit" value="cancel" data-i18n="settings.cancel" autofocus>Annuler</button>
       </div>
     </form>
   </dialog>

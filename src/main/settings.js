@@ -10,6 +10,8 @@ const JUMP_SECONDS = [10, 15, 30, 60];
 const SPEED_MIN = 0.5;
 const SPEED_MAX = 3;
 const VOLUME_MAX = 150;
+const LIBRARY_FILTERS = ['all', 'in-progress', 'finished', 'unread', 'audio', 'text'];
+const LIBRARY_SORTS = ['title', 'author', 'series', 'added', 'last-played'];
 
 const DEFAULTS = Object.freeze({
   language: null, // null = premier lancement : la langue est demandée à l'utilisateur
@@ -18,7 +20,9 @@ const DEFAULTS = Object.freeze({
   volume: 100, // en pourcentage, jusqu'à 150 % (amplification)
   speed: 1, // de 0,5× à 3×, par pas de 0,05
   jumpSeconds: 30,
-  checkUpdatesAtStartup: true
+  checkUpdatesAtStartup: true,
+  libraryFilter: 'all',
+  librarySort: 'title'
 });
 
 function roundSpeed(value) {
@@ -35,6 +39,8 @@ function sanitize(raw) {
     if (typeof raw.speed === 'number' && raw.speed >= SPEED_MIN && raw.speed <= SPEED_MAX) s.speed = roundSpeed(raw.speed);
     if (JUMP_SECONDS.includes(raw.jumpSeconds)) s.jumpSeconds = raw.jumpSeconds;
     if (typeof raw.checkUpdatesAtStartup === 'boolean') s.checkUpdatesAtStartup = raw.checkUpdatesAtStartup;
+    if (LIBRARY_FILTERS.includes(raw.libraryFilter)) s.libraryFilter = raw.libraryFilter;
+    if (LIBRARY_SORTS.includes(raw.librarySort)) s.librarySort = raw.librarySort;
   }
   return s;
 }
@@ -86,5 +92,5 @@ function adoptInstallerLanguage(store, directory) {
 
 module.exports = {
   SettingsStore, sanitize, adoptInstallerLanguage, roundSpeed,
-  THEMES, JUMP_SECONDS, SPEED_MIN, SPEED_MAX, VOLUME_MAX, DEFAULTS
+  THEMES, JUMP_SECONDS, LIBRARY_FILTERS, LIBRARY_SORTS, SPEED_MIN, SPEED_MAX, VOLUME_MAX, DEFAULTS
 };
