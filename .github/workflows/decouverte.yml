@@ -1,0 +1,45 @@
+name: Découverte Piper (temporaire)
+on:
+  push:
+    branches: ['decouverte-piper']
+jobs:
+  piper:
+    runs-on: windows-latest
+    steps:
+      - name: Piper et voix françaises
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          gh release download 2023.11.14-2 --repo rhasspy/piper --pattern 'piper_windows_amd64.zip' --dir dl
+          Get-FileHash dl/piper_windows_amd64.zip -Algorithm SHA256 | Format-List
+          (Get-Item dl/piper_windows_amd64.zip).Length
+          Expand-Archive dl/piper_windows_amd64.zip -DestinationPath px
+          Get-ChildItem px -Recurse -Depth 1 | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 200
+          Get-ChildItem px -Recurse -Filter '*LICENSE*' | Select-Object FullName
+          Invoke-WebRequest https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/voices.json -OutFile voices.json
+          $voices = Get-Content voices.json -Raw | ConvertFrom-Json
+          foreach ($p in $voices.PSObject.Properties) {
+            $v = $p.Value
+            if ($v.language.code -like 'fr*') {
+              $files = ($v.files.PSObject.Properties | ForEach-Object { "$($_.Name)=$($_.Value.size_bytes)/$($_.Value.md5_digest)" }) -join ' ; '
+              Write-Host "VOIX $($v.key) | $($v.name) | $($v.quality) | speakers=$($v.num_speakers) | $($v.speaker_id_map | ConvertTo-Json -Compress) | $files"
+              $card = ($v.files.PSObject.Properties | Where-Object { $_.Name -like '*MODEL_CARD' }).Name
+              if ($card) {
+                try { $c = (Invoke-WebRequest "https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/$card").Content; Write-Host "CARTE $($v.key): $($c -replace "`r?`n", ' || ')" } catch { Write-Host "CARTE $($v.key): erreur" }
+              }
+              $sample = "https://rhasspy.github.io/piper-samples/samples/$($v.language.family)/$($v.language.code)/$($v.name)/$($v.quality)/speaker_0.mp3"
+              try { $r = Invoke-WebRequest $sample -Method Head; Write-Host "EXTRAIT $($v.key) $($r.StatusCode) $sample" } catch { Write-Host "EXTRAIT $($v.key) ABSENT $sample" }
+            }
+          }
+          Invoke-WebRequest https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx -OutFile siwis.onnx
+          Invoke-WebRequest https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx.json -OutFile siwis.onnx.json
+          $piper = (Get-ChildItem px -Recurse -Filter piper.exe | Select-Object -First 1).FullName
+          Write-Host "PIPER $piper"
+          New-Item -ItemType Directory -Force out | Out-Null
+          $json = '{"text": "Bonjour, je suis la voix de Renbook Player. Les élèves ont été très sages.", "output_file": "' + ((Resolve-Path out).Path -replace '\\','\\') + '\\a.wav"}'
+          $json | & $piper --model siwis.onnx --json-input --output_dir out
+          Write-Host "CODE $LASTEXITCODE"
+          Get-ChildItem out | Select-Object Name, Length
+          & $piper --help
