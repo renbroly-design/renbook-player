@@ -1,0 +1,80 @@
+{
+  "name": "renbook-player",
+  "productName": "Renbook Player",
+  "version": "0.1.0",
+  "description": "Lecteur de livres audio et de livres texte, accessible avec NVDA",
+  "main": "src/main/main.js",
+  "private": true,
+  "license": "SEE LICENSE IN LICENSE.md",
+  "author": "Renbroly",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "predist": "node -e \"const fs=require('fs');fs.mkdirSync('build',{recursive:true});fs.copyFileSync('LICENSE.md','build/license.txt')\"",
+    "dist": "electron-builder --win nsis --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "^26.18.0"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "build": {
+    "appId": "com.renbroly.renbookplayer",
+    "productName": "Renbook Player",
+    "copyright": "Copyright (c) 2026 Renbroly",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "src/**/*",
+      "package.json",
+      "LICENSE.md",
+      "THIRD_PARTY_NOTICES.md",
+      "assets/logo/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "LICENSE.md",
+        "to": "LICENSE.md"
+      },
+      {
+        "from": "THIRD_PARTY_NOTICES.md",
+        "to": "THIRD_PARTY_NOTICES.md"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "Renbook-Player-Setup-${version}.${ext}",
+      "icon": "assets/logo/renbook.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "multiLanguageInstaller": true,
+      "installerLanguages": [
+        "fr_FR",
+        "en_US"
+      ],
+      "license": "build/license.txt",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Renbook Player",
+      "deleteAppDataOnUninstall": false,
+      "include": "installer/installer.nsh",
+      "installerIcon": "assets/logo/renbook.ico",
+      "uninstallerIcon": "assets/logo/renbook.ico",
+      "installerHeaderIcon": "assets/logo/renbook.ico"
+    }
+  }
+}

@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-i18n="app.name">Renbook Player</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Annonces pour NVDA : lues sans déplacer le focus. -->
+  <div id="announcer" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
+
+  <header class="visually-hidden"><h1 data-i18n="app.name">Renbook Player</h1></header>
+
+  <div class="layout">
+    <!-- Bibliothèque -->
+    <section id="region-library" class="region" tabindex="-1" aria-labelledby="library-title">
+      <h2 id="library-title" data-i18n="region.library">Bibliothèque</h2>
+      <div class="button-row">
+        <button type="button" id="library-import-audio" data-i18n="library.importAudio">Importer un livre audio…</button>
+        <button type="button" id="library-import-text" data-i18n="library.importText">Importer un livre texte…</button>
+      </div>
+      <label for="library-search" data-i18n="library.search">Rechercher</label>
+      <input type="search" id="library-search" aria-describedby="library-search-hint">
+      <p id="library-search-hint" class="hint" data-i18n="library.searchHint">Titre, auteur, narrateur ou série.</p>
+      <div class="field-row">
+        <div>
+          <label for="library-filter" data-i18n="library.filter">Afficher</label>
+          <select id="library-filter">
+            <option value="all" data-i18n="library.filter.all">Tous les livres</option>
+            <option value="in-progress" data-i18n="library.filter.inProgress">En cours</option>
+            <option value="finished" data-i18n="library.filter.finished">Terminés</option>
+            <option value="unread" data-i18n="library.filter.unread">Non lus</option>
+            <option value="audio" data-i18n="library.filter.audio">Livres audio</option>
+            <option value="text" data-i18n="library.filter.text">Livres texte</option>
+          </select>
+        </div>
+        <div>
+          <label for="library-sort" data-i18n="library.sort">Trier par</label>
+          <select id="library-sort">
+            <option value="title" data-i18n="library.sort.title">Titre</option>
+            <option value="author" data-i18n="library.sort.author">Auteur</option>
+            <option value="series" data-i18n="library.sort.series">Série</option>
+            <option value="added" data-i18n="library.sort.added">Date d'ajout</option>
+            <option value="last-played" data-i18n="library.sort.lastPlayed">Dernière écoute</option>
+          </select>
+        </div>
+      </div>
+      <h3 id="book-list-title" class="visually-hidden" data-i18n="library.books">Livres</h3>
+      <ul id="book-list" class="plain-list" aria-labelledby="book-list-title"></ul>
+      <p id="library-empty" class="empty" data-i18n="library.empty">Votre bibliothèque est vide. Importez un livre depuis le menu Fichier, ou avec Ctrl+O.</p>
+    </section>
+
+    <!-- Lecteur -->
+    <main id="region-player" class="region" tabindex="-1" aria-labelledby="player-title">
+      <h2 id="player-title" data-i18n="region.player">Lecteur</h2>
+      <div class="player-header">
+        <img id="player-logo" src="../../assets/logo/renbook-logo-1024.png" alt="" width="72" height="72">
+        <div>
+          <p id="now-playing" class="now-playing" data-i18n="player.nothing">Aucun livre en lecture.</p>
+          <p id="position" class="hint" data-i18n="player.noPosition">Position : aucune.</p>
+        </div>
+      </div>
+
+      <div class="controls" role="group" aria-labelledby="controls-title">
+        <h3 id="controls-title" class="visually-hidden" data-i18n="player.controls">Commandes de lecture</h3>
+        <button type="button" class="needs-book" data-command="previous-chapter" data-i18n="player.previousChapter">Chapitre précédent</button>
+        <button type="button" class="needs-book" data-command="rewind" id="rewind-button">Reculer de 30 secondes</button>
+        <button type="button" class="needs-book play" data-command="play-pause" id="play-button" data-i18n="player.play">Lecture</button>
+        <button type="button" class="needs-book" data-command="forward" id="forward-button">Avancer de 30 secondes</button>
+        <button type="button" class="needs-book" data-command="next-chapter" data-i18n="player.nextChapter">Chapitre suivant</button>
+      </div>
+
+      <label for="chapter-select" data-i18n="player.chapter">Chapitre</label>
+      <select id="chapter-select">
+        <option value="" data-i18n="player.noChapter">Aucun chapitre</option>
+      </select>
+
+      <div class="field-row">
+        <div>
+          <label for="volume" data-i18n="player.volume">Volume</label>
+          <input type="range" id="volume" min="0" max="150" step="5" value="100">
+          <output id="volume-value" for="volume" aria-hidden="true">100 %</output>
+        </div>
+        <div>
+          <label for="speed" data-i18n="player.speed">Vitesse</label>
+          <input type="range" id="speed" min="0.5" max="3" step="0.05" value="1">
+          <output id="speed-value" for="speed" aria-hidden="true">1×</output>
+        </div>
+      </div>
+
+      <p id="sleep-status" class="hint" data-i18n="player.sleepOff">Minuterie de sommeil désactivée.</p>
+    </main>
+
+    <!-- Métadonnées -->
+    <aside id="region-metadata" class="region" tabindex="-1" aria-labelledby="metadata-title">
+      <h2 id="metadata-title" data-i18n="region.metadata">Métadonnées</h2>
+      <p class="empty" data-i18n="metadata.empty">Aucun livre sélectionné.</p>
+    </aside>
+
+    <!-- Texte du livre : affiché à l'étape 6, pour les livres texte. -->
+    <section id="region-text" class="region" tabindex="-1" aria-labelledby="text-title" hidden>
+      <h2 id="text-title" data-i18n="region.text">Texte du livre</h2>
+    </section>
+  </div>
+
+  <!-- Premier lancement : choix de la langue. -->
+  <dialog id="welcome-dialog" aria-labelledby="welcome-title" aria-describedby="welcome-desc">
+    <form method="dialog" id="welcome-form">
+      <img src="../../assets/logo/renbook-logo-1024.png" alt="" width="96" height="96" class="welcome-logo">
+      <h2 id="welcome-title" data-i18n="welcome.title">Bienvenue dans Renbook Player</h2>
+      <fieldset>
+        <legend id="welcome-desc" data-i18n="welcome.chooseLanguage">Choisissez la langue de l'application.</legend>
+        <div><input type="radio" id="welcome-lang-fr" name="language" value="fr" checked><label for="welcome-lang-fr" lang="fr" data-i18n="lang.fr">Français</label></div>
+        <div><input type="radio" id="welcome-lang-en" name="language" value="en"><label for="welcome-lang-en" lang="en" data-i18n="lang.en">English</label></div>
+      </fieldset>
+      <button type="submit" data-i18n="welcome.continue">Continuer</button>
+    </form>
+  </dialog>
+
+  <!-- Paramètres. -->
+  <dialog id="settings-dialog" aria-labelledby="settings-title">
+    <form method="dialog" id="settings-form">
+      <h2 id="settings-title" data-i18n="settings.title">Paramètres</h2>
+      <label for="settings-language" data-i18n="settings.language">Langue</label>
+      <select id="settings-language" name="language">
+        <option value="fr" lang="fr" data-i18n="lang.fr">Français</option>
+        <option value="en" lang="en" data-i18n="lang.en">English</option>
+      </select>
+      <fieldset aria-describedby="contrast-note">
+        <legend data-i18n="settings.theme">Thème</legend>
+        <div><input type="radio" id="theme-light" name="theme" value="light"><label for="theme-light" data-i18n="settings.theme.light">Clair</label></div>
+        <div><input type="radio" id="theme-dark" name="theme" value="dark"><label for="theme-dark" data-i18n="settings.theme.dark">Sombre</label></div>
+        <div><input type="radio" id="theme-system" name="theme" value="system"><label for="theme-system" data-i18n="settings.theme.system">Suivre le système</label></div>
+      </fieldset>
+      <p id="contrast-note" class="hint" data-i18n="settings.contrastNote">Si un thème de contraste élevé est actif dans Windows, il est toujours respecté.</p>
+      <label for="settings-jump" data-i18n="settings.jump">Durée des sauts en arrière et en avant</label>
+      <select id="settings-jump" name="jumpSeconds">
+        <option value="10" data-i18n="settings.jump.10">10 secondes</option>
+        <option value="15" data-i18n="settings.jump.15">15 secondes</option>
+        <option value="30" data-i18n="settings.jump.30">30 secondes</option>
+        <option value="60" data-i18n="settings.jump.60">60 secondes</option>
+      </select>
+      <div class="checkbox">
+        <input type="checkbox" id="settings-updates" name="checkUpdatesAtStartup">
+        <label for="settings-updates" data-i18n="settings.checkUpdates">Rechercher les mises à jour au démarrage</label>
+      </div>
+      <div class="dialog-buttons">
+        <button type="submit" value="save" data-i18n="settings.save">Enregistrer</button>
+        <button type="submit" value="cancel" data-i18n="settings.cancel">Annuler</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Raccourcis clavier. -->
+  <dialog id="shortcuts-dialog" aria-labelledby="shortcuts-title" aria-describedby="shortcuts-hint">
+    <form method="dialog">
+      <h2 id="shortcuts-title" data-i18n="shortcuts.title">Raccourcis clavier</h2>
+      <p id="shortcuts-hint" class="hint" data-i18n="shortcuts.hint">Le tableau se lit avec les flèches en mode navigation de NVDA.</p>
+      <table class="shortcuts">
+        <caption class="visually-hidden" data-i18n="shortcuts.title">Raccourcis clavier</caption>
+        <thead>
+          <tr><th scope="col" data-i18n="shortcuts.action">Action</th><th scope="col" data-i18n="shortcuts.keys">Raccourci</th></tr>
+        </thead>
+        <tbody id="shortcuts-body"></tbody>
+      </table>
+      <div class="dialog-buttons">
+        <button type="submit" data-i18n="dialog.close">Fermer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Licences et mentions légales. -->
+  <dialog id="licenses-dialog" aria-labelledby="licenses-title">
+    <form method="dialog">
+      <h2 id="licenses-title" data-i18n="licenses.title">Licences et mentions légales</h2>
+      <label for="license-text" data-i18n="licenses.app">Licence de Renbook Player</label>
+      <textarea id="license-text" rows="10" readonly></textarea>
+      <label for="notices-text" data-i18n="licenses.thirdParty">Composants tiers et leurs licences</label>
+      <textarea id="notices-text" rows="10" readonly></textarea>
+      <div class="dialog-buttons">
+        <button type="submit" data-i18n="dialog.close">Fermer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script src="renderer.js"></script>
+</body>
+</html>
