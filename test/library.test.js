@@ -336,3 +336,49 @@ test('livres importés sans métadonnées : à compléter en arrière-plan', asy
   assert.deepEqual(lib.pendingMetadata(), []);
   lib.close();
 });
+
+// --- Signets et notes ----------------------------------------------------------------
+
+test('signets et notes : ajout, ordre du livre, modification, suppression', async () => {
+  const dir = tempDir();
+  let clock = 1;
+  const lib = newLibrary(dir, { now: () => clock++ });
+  const { added: [{ id }] } = await lib.importPaths([write(path.join(dir, 'Livre.m4b'), 'x')]);
+  const late = lib.addBookmark(id, { position: 300, title: 'Chapitre 3, 5:00' });
+  const early = lib.addBookmark(id, { position: 42.5, title: '  Début  ', note: '  Belle phrase.  ' });
+  assert.equal(early.title, 'Début');
+  assert.equal(early.note, 'Belle phrase.');
+  assert.deepEqual(lib.bookmarks(id).map((b) => b.id), [early.id, late.id]);
+  const changed = lib.updateBookmark(late.id, { note: 'À relire' });
+  assert.equal(changed.title, 'Chapitre 3, 5:00');
+  assert.equal(changed.note, 'À relire');
+  assert.equal(lib.updateBookmark(late.id, { title: '   ' }).title, 'Chapitre 3, 5:00', 'titre vide refusé');
+  assert.equal(lib.deleteBookmark(early.id), true);
+  assert.deepEqual(lib.bookmarks(id).map((b) => b.id), [late.id]);
+  assert.equal(lib.addBookmark(9999, { position: 1 }), null);
+  lib.close();
+});
+
+test('retirer un livre efface aussi ses signets', async () => {
+  const dir = tempDir();
+  const lib = newLibrary(dir);
+  const { added: [{ id }] } = await lib.importPaths([write(path.join(dir, 'Livre.m4b'), 'x')]);
+  const mark = lib.addBookmark(id, { position: 1, title: 'a' });
+  lib.remove(id);
+  assert.equal(lib.bookmark(mark.id), null);
+  lib.close();
+});
+
+test('signets conservés quand le livre est relocalisé', async () => {
+  const dir = tempDir();
+  const file = write(path.join(dir, 'a', 'Livre.m4b'), 'contenu');
+  const lib = newLibrary(dir);
+  const { added: [{ id }] } = await lib.importPaths([file]);
+  lib.addBookmark(id, { position: 10, title: 'Repère' });
+  const moved = path.join(dir, 'b', 'Livre.m4b');
+  fs.mkdirSync(path.dirname(moved));
+  fs.renameSync(file, moved);
+  await lib.relocate(id, moved);
+  assert.deepEqual(lib.bookmarks(id).map((b) => b.title), ['Repère']);
+  lib.close();
+});

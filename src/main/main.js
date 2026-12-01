@@ -247,6 +247,24 @@ async function openBook(id) {
   return { status: 'ok', book: publicBook(prepared.book), files };
 }
 
+// Exporte les signets et notes d'un livre dans un fichier texte choisi par l'utilisateur.
+async function exportNotes(suggestedName, text) {
+  const safeName = String(suggestedName || 'notes').replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').trim().slice(0, 120) || 'notes';
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: t('export.title'),
+    defaultPath: path.join(app.getPath('documents'), `${safeName}.txt`),
+    filters: [{ name: t('export.filter'), extensions: ['txt'] }]
+  });
+  if (result.canceled || !result.filePath) return { status: 'canceled' };
+  try {
+    // Fins de ligne Windows, pour le Bloc-notes et les autres éditeurs.
+    await fs.promises.writeFile(result.filePath, String(text).replace(/\r?\n/g, '\r\n'), 'utf8');
+    return { status: 'ok', file: path.basename(result.filePath) };
+  } catch {
+    return { status: 'error' };
+  }
+}
+
 // Livres importés avant l'étape 4 : leurs métadonnées sont lues en arrière-plan, sans bloquer.
 async function completeMetadata() {
   const pending = library.pendingMetadata();
@@ -277,6 +295,11 @@ function registerIpc() {
     return library.remove(Number(id));
   });
   ipcMain.handle('player:open', (_event, id) => openBook(id));
+  ipcMain.handle('bookmarks:list', (_event, bookId) => library.bookmarks(Number(bookId)));
+  ipcMain.handle('bookmarks:add', (_event, bookId, data) => library.addBookmark(Number(bookId), data || {}));
+  ipcMain.handle('bookmarks:update', (_event, id, data) => library.updateBookmark(Number(id), data || {}));
+  ipcMain.handle('bookmarks:delete', (_event, id) => library.deleteBookmark(Number(id)));
+  ipcMain.handle('bookmarks:export', (_event, suggestedName, text) => exportNotes(suggestedName, text));
   ipcMain.handle('player:save', (_event, state) => {
     if (!state || !Number.isInteger(state.id)) return false;
     return library.savePlayback(state.id, state);

@@ -13,11 +13,6 @@
     'convert-text': 8,
     'backup': 9,
     'restore': 9,
-    'add-bookmark': 5,
-    'add-note': 5,
-    'list-bookmarks': 5,
-    'export-notes': 5,
-    'sleep-timer': 5,
     'text-enlarge': 6,
     'text-fullscreen': 6,
     'check-updates': 9,
@@ -104,6 +99,7 @@
     renderChapters();
     renderPosition(true);
     renderPlayButton();
+    renderSleepStatus();
   }
 
   function applyState(state) {
@@ -205,7 +201,8 @@
   }
 
   function applyVolume() {
-    if (player.graph) player.graph.gain.gain.value = currentVolume() / 100;
+    // sleep.fade : baisse progressive du son avant l'arrêt par la minuterie de sommeil.
+    if (player.graph) player.graph.gain.gain.value = (currentVolume() / 100) * sleep.fade;
   }
 
   function applySpeed() {
@@ -253,6 +250,7 @@
       player.seeking = false;
     }
     player.chapterIndex = T.chapterAt(target, player.timeline);
+    if (sleep.active && sleep.mode === 'chapter') lockSleepChapter();
     renderPosition(true);
   }
 
@@ -486,6 +484,8 @@
       if (!audio.paused) announce(chapterLabel(index));
     }
     if (!audio.paused && Date.now() - player.lastSave > SAVE_EVERY_MS) savePlayback();
+    // Fin du chapitre visée par la minuterie : arrêt précis, sans attendre la seconde suivante.
+    if (sleep.active && sleep.mode === 'chapter' && !audio.paused && absolutePosition() >= sleep.chapterEnd - 0.25) sleepTick();
   }
 
   // Liste des chapitres : les flèches parcourent la liste sans sauter ; Entrée (ou un choix
@@ -524,6 +524,303 @@
     if (target === null) return;
     event.preventDefault();
     seekTo(target);
+  }
+
+  // --- Boîte de confirmation générique ----------------------------------------
+  function confirmDialog({ title, message, confirm }) {
+    return new Promise((resolve) => {
+      const dialog = $('confirm-dialog');
+      $('confirm-title').textContent = title;
+      $('confirm-desc').textContent = message;
+      $('confirm-yes').textContent = confirm;
+      dialog.addEventListener('close', () => resolve(dialog.returnValue === 'yes'), { once: true });
+      dialog.returnValue = '';
+      dialog.showModal();
+    });
+  }
+
+  // --- Signets et notes ------------------------------------------------------
+  // Titre automatique : « Chapitre 3 sur 12 : Arrakis, 12:30 ».
+  function autoBookmarkTitle(position) {
+    const index = T.chapterAt(position, player.timeline);
+    const chapter = player.timeline.chapters[index];
+    return t('bookmarks.autoTitle', { chapter: chapterLabel(index), time: T.clock(position - chapter.start) });
+  }
+
+  function bookmarkWhere(position) {
+    return t('bookmarks.where', { time: T.clock(position), total: T.clock(player.timeline.duration) });
+  }
+
+  async function addBookmark() {
+    if (!currentBook) return announce(t('announce.noBook'));
+    const position = absolutePosition();
+    const mark = await api.addBookmark(currentBook.id, { position, title: autoBookmarkTitle(position) });
+    announce(t('bookmarks.added', { title: mark.title }));
+  }
+
+  // Dialogue d'ajout de note (mark absent) ou de modification d'un signet existant.
+  function editBookmarkDialog({ mark, position }) {
+    return new Promise((resolve) => {
+      const dialog = $('bookmark-dialog');
+      const form = $('bookmark-form');
+      $('bookmark-dialog-title').textContent = mark ? t('bookmarks.editTitle') : t('bookmarks.addNoteTitle');
+      $('bookmark-dialog-position').textContent = bookmarkWhere(mark ? mark.position : position);
+      form.elements.title.value = mark ? mark.title : autoBookmarkTitle(position);
+      form.elements.note.value = mark ? mark.note : '';
+      dialog.addEventListener('close', () => {
+        resolve(dialog.returnValue === 'save' ? { title: form.elements.title.value, note: form.elements.note.value } : null);
+      }, { once: true });
+      dialog.returnValue = '';
+      dialog.showModal();
+      // Nouvelle note : on écrit directement la note ; modification : on part du titre.
+      (mark ? form.elements.title : form.elements.note).focus();
+    });
+  }
+
+  async function addNote() {
+    if (!currentBook) return announce(t('announce.noBook'));
+    const position = absolutePosition();
+    // La lecture s'arrête pendant qu'on écrit, puis reprend.
+    const wasPlaying = !audio.paused;
+    if (wasPlaying) audio.pause();
+    const values = await editBookmarkDialog({ position });
+    if (values) {
+      const mark = await api.addBookmark(currentBook.id, { position, ...values });
+      announce(t('bookmarks.noteAdded', { title: mark.title }));
+    }
+    if (wasPlaying) play_();
+  }
+
+  let bookmarkList = [];
+
+  function noteExcerpt(note, length = 80) {
+    const flat = note.replace(/\s+/g, ' ').trim();
+    return flat.length > length ? `${flat.slice(0, length - 1)}…` : flat;
+  }
+
+  function bookmarkLabel(mark) {
+    const parts = [mark.title];
+    if (mark.note) parts.push(t('bookmarks.noteLabel', { note: noteExcerpt(mark.note) }));
+    return parts.join(', ');
+  }
+
+  function selectedBookmark() {
+    const id = Number($('bookmark-list').value);
+    return bookmarkList.find((b) => b.id === id) || null;
+  }
+
+  function renderBookmarkDetail() {
+    const mark = selectedBookmark();
+    $('bookmark-detail').textContent = mark ? [bookmarkWhere(mark.position), mark.note].filter(Boolean).join('\n') : '';
+  }
+
+  async function refreshBookmarks(selectId) {
+    bookmarkList = await api.listBookmarks(currentBook.id);
+    const list = $('bookmark-list');
+    list.replaceChildren(...bookmarkList.map((mark) => {
+      const option = document.createElement('option');
+      option.value = String(mark.id);
+      option.textContent = bookmarkLabel(mark);
+      return option;
+    }));
+    const has = bookmarkList.length > 0;
+    for (const id of ['bookmark-list', 'bookmark-list-label', 'bookmark-list-hint', 'bookmark-go', 'bookmark-edit', 'bookmark-delete']) $(id).hidden = !has;
+    $('bookmarks-empty').hidden = has;
+    if (has) {
+      const keep = bookmarkList.some((b) => b.id === selectId) ? selectId : bookmarkList[0].id;
+      list.value = String(keep);
+    }
+    renderBookmarkDetail();
+  }
+
+  async function openBookmarks() {
+    if (!currentBook) return announce(t('announce.noBook'));
+    $('bookmarks-title').textContent = t('bookmarks.titleFor', { title: currentBook.title });
+    // Sélection sur le signet le plus proche avant la position actuelle.
+    const marks = await api.listBookmarks(currentBook.id);
+    const position = absolutePosition();
+    const before = marks.filter((m) => m.position <= position + 0.5).pop();
+    await refreshBookmarks(before ? before.id : undefined);
+    $('bookmarks-dialog').showModal();
+    if (bookmarkList.length) $('bookmark-list').focus();
+  }
+
+  async function goToBookmark() {
+    const mark = selectedBookmark();
+    if (!mark) return;
+    $('bookmarks-dialog').close();
+    await seekTo(mark.position);
+    announce(t('bookmarks.went', { title: mark.title }));
+  }
+
+  async function editSelectedBookmark() {
+    const mark = selectedBookmark();
+    if (!mark) return;
+    const values = await editBookmarkDialog({ mark });
+    if (values) {
+      await api.updateBookmark(mark.id, values);
+      await refreshBookmarks(mark.id);
+      announce(t('bookmarks.saved'));
+    }
+    $('bookmark-list').focus();
+  }
+
+  async function deleteSelectedBookmark() {
+    const mark = selectedBookmark();
+    if (!mark) return;
+    const index = bookmarkList.indexOf(mark);
+    const ok = await confirmDialog({
+      title: t('bookmarks.deleteTitle'),
+      message: t('bookmarks.deleteQuestion', { title: mark.title }),
+      confirm: t('bookmarks.deleteConfirm')
+    });
+    if (ok) {
+      await api.deleteBookmark(mark.id);
+      const next = bookmarkList[index + 1] || bookmarkList[index - 1];
+      await refreshBookmarks(next ? next.id : undefined);
+      announce(t('bookmarks.deleted', { title: mark.title }));
+    }
+    (bookmarkList.length ? $('bookmark-list') : $('bookmark-export')).focus();
+  }
+
+  // Fichier texte lisible : titre du livre, puis chaque signet avec sa position et sa note.
+  function notesText(marks) {
+    const lines = [t('export.heading', { title: currentBook.title })];
+    if (currentBook.author) lines.push(t('export.author', { author: currentBook.author }));
+    lines.push(t('export.date', { date: formatDate(Date.now()) }), '');
+    marks.forEach((mark, i) => {
+      lines.push(`${i + 1}. ${mark.title}`);
+      lines.push(`   ${bookmarkWhere(mark.position)}`);
+      if (mark.note) for (const line of mark.note.split(/\r?\n/)) lines.push(`   ${line}`);
+      lines.push('');
+    });
+    return lines.join('\n');
+  }
+
+  async function exportNotes() {
+    if (!currentBook) return announce(t('announce.noBook'));
+    const marks = await api.listBookmarks(currentBook.id);
+    if (!marks.length) return announce(t('bookmarks.empty'));
+    const result = await api.exportNotes(t('export.fileName', { title: currentBook.title }), notesText(marks));
+    if (result.status === 'ok') announce(t('export.done', { file: result.file }));
+    else if (result.status === 'error') announce(t('export.error'));
+  }
+
+  // --- Minuterie de sommeil --------------------------------------------------
+  const SLEEP_FADE_MS = 30 * 1000;
+  const SLEEP_WARN_MS = 60 * 1000;
+  const sleep = { active: false, mode: 'minutes', remainingMs: 0, chapterEnd: 0, fade: 1, warned: false, timer: null, last: 0 };
+
+  // Mode « fin du chapitre » : on vise la fin du chapitre en cours (recalculée si l'on saute ailleurs).
+  function lockSleepChapter() {
+    if (!player.timeline) return;
+    const position = absolutePosition();
+    sleep.chapterEnd = player.timeline.chapters[T.chapterAt(position, player.timeline)].end;
+  }
+
+  // Temps restant avant l'arrêt, en temps réel (la vitesse de lecture compte pour la fin de chapitre).
+  function sleepRemainingMs() {
+    if (sleep.mode === 'chapter') {
+      if (!player.timeline) return 0;
+      return Math.max(0, ((sleep.chapterEnd - absolutePosition()) / currentSpeed()) * 1000);
+    }
+    return sleep.remainingMs;
+  }
+
+  function renderSleepStatus() {
+    const status = $('sleep-status');
+    if (!sleep.active) {
+      status.textContent = t('player.sleepOff');
+      return;
+    }
+    if (sleep.mode === 'chapter') status.textContent = t('sleep.statusChapter');
+    else status.textContent = tCount('sleep.statusMinutes', Math.max(1, Math.ceil(sleep.remainingMs / 60000)));
+  }
+
+  function sleepTick() {
+    const now = performance.now();
+    const elapsed = now - sleep.last;
+    sleep.last = now;
+    if (!sleep.active || audio.paused) return; // la minuterie ne compte que pendant la lecture
+    if (sleep.mode === 'minutes') sleep.remainingMs -= elapsed;
+    const remaining = sleepRemainingMs();
+    if (!sleep.warned && remaining <= SLEEP_WARN_MS && remaining > SLEEP_FADE_MS) {
+      sleep.warned = true;
+      announce(t('sleep.warning'));
+    }
+    sleep.fade = remaining < SLEEP_FADE_MS ? Math.max(0, remaining / SLEEP_FADE_MS) : 1;
+    applyVolume();
+    renderSleepStatus();
+    if (remaining <= 0) {
+      pause();
+      stopSleepTimer();
+      announce(t('sleep.stopped'));
+    }
+  }
+
+  function startSleepTimer(mode, minutes) {
+    sleep.active = true;
+    sleep.mode = mode;
+    sleep.remainingMs = minutes * 60 * 1000;
+    if (mode === 'chapter') lockSleepChapter();
+    sleep.fade = 1;
+    sleep.last = performance.now();
+    // Pas d'avertissement « dans une minute » s'il reste déjà moins d'une minute.
+    sleep.warned = sleepRemainingMs() <= SLEEP_WARN_MS;
+    clearInterval(sleep.timer);
+    sleep.timer = setInterval(sleepTick, 1000);
+    applyVolume();
+    renderSleepStatus();
+  }
+
+  function stopSleepTimer() {
+    sleep.active = false;
+    sleep.fade = 1;
+    clearInterval(sleep.timer);
+    sleep.timer = null;
+    applyVolume();
+    renderSleepStatus();
+  }
+
+  function openSleepDialog() {
+    const form = $('sleep-form');
+    // Case cochée à l'ouverture : on ouvre ce dialogue pour activer la minuterie, ou, si elle
+    // tourne déjà, pour la régler ou la désactiver en décochant.
+    form.elements.enabled.checked = true;
+    const minutes = settings.sleepMinutes;
+    const preset = ['5', '10', '15', '30', '45', '60', '90', '120'].includes(String(minutes));
+    form.elements.choice.value = settings.sleepMode === 'chapter' ? 'chapter' : (preset ? String(minutes) : 'custom');
+    form.elements.minutes.value = String(minutes);
+    updateSleepForm();
+    $('sleep-dialog').showModal();
+    (sleep.active ? form.elements.enabled : form.elements.choice).focus();
+  }
+
+  function updateSleepForm() {
+    const form = $('sleep-form');
+    const enabled = form.elements.enabled.checked;
+    form.elements.choice.disabled = !enabled;
+    $('sleep-custom-row').hidden = !enabled || form.elements.choice.value !== 'custom';
+    form.elements.minutes.required = enabled && form.elements.choice.value === 'custom';
+  }
+
+  async function onSleepDialogClosed() {
+    if ($('sleep-dialog').returnValue !== 'ok') return;
+    const form = $('sleep-form');
+    if (!form.elements.enabled.checked) {
+      const wasActive = sleep.active;
+      stopSleepTimer();
+      if (wasActive) announce(t('sleep.disabled'));
+      return;
+    }
+    const choice = form.elements.choice.value;
+    const mode = choice === 'chapter' ? 'chapter' : 'minutes';
+    let minutes = choice === 'custom' ? Math.round(Number(form.elements.minutes.value)) : Number(choice);
+    if (mode === 'chapter') minutes = settings.sleepMinutes;
+    if (!(minutes >= 1 && minutes <= 600)) minutes = 30;
+    await saveSettings({ sleepMode: mode, sleepMinutes: minutes });
+    startSleepTimer(mode, minutes);
+    announce(mode === 'chapter' ? t('sleep.enabledChapter') : t('sleep.enabledMinutes', { duration: spokenDuration(minutes * 60) }));
   }
 
   // --- Touches multimédia et panneau multimédia de Windows -------------------
@@ -1063,6 +1360,11 @@
     'focus-player': () => $('region-player').focus(),
     'focus-metadata': () => $('region-metadata').focus(),
     'edit-metadata': openMetadataEditor,
+    'add-bookmark': addBookmark,
+    'add-note': addNote,
+    'list-bookmarks': openBookmarks,
+    'export-notes': exportNotes,
+    'sleep-timer': openSleepDialog,
     'next-region': () => moveRegion(1),
     'previous-region': () => moveRegion(-1),
     'open-settings': openSettings,
@@ -1134,6 +1436,19 @@
     $('metadata-edit').addEventListener('click', openMetadataEditor);
     $('metadata-reread').addEventListener('click', rereadMetadata);
     $('metadata-dialog').addEventListener('close', onMetadataEditorClosed);
+    $('bookmark-list').addEventListener('change', renderBookmarkDetail);
+    $('bookmark-list').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') { event.preventDefault(); goToBookmark(); }
+      if (event.key === 'Delete') { event.preventDefault(); deleteSelectedBookmark(); }
+    });
+    $('bookmark-list').addEventListener('dblclick', goToBookmark);
+    $('bookmark-go').addEventListener('click', goToBookmark);
+    $('bookmark-edit').addEventListener('click', editSelectedBookmark);
+    $('bookmark-delete').addEventListener('click', deleteSelectedBookmark);
+    $('bookmark-export').addEventListener('click', exportNotes);
+    $('sleep-enabled').addEventListener('change', updateSleepForm);
+    $('sleep-choice').addEventListener('change', updateSleepForm);
+    $('sleep-dialog').addEventListener('close', onSleepDialogClosed);
     // Métadonnées complétées en arrière-plan : liste et panneau mis à jour sans déplacer le focus.
     api.onLibraryChanged(async () => {
       await refreshLibrary();
