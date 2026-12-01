@@ -9,6 +9,8 @@ Renbook Player is licensed under PolyForm Strict 1.0.0 (see `LICENSE.md`). The c
 | Electron | 45.5.0 | MIT | https://github.com/electron/electron |
 | SQLite (inclus dans Electron, module node:sqlite) | 3.x | Domaine public | https://sqlite.org/copyright.html |
 | FFmpeg et FFprobe (version LGPL, programmes séparés appelés par Renbook Player) | 7.x ou plus récent | LGPL 2.1 ou ultérieure | https://ffmpeg.org — compilation : https://github.com/BtbN/FFmpeg-Builds |
+| PDF.js (pdfjs-dist) | 6.x | Apache 2.0 | https://github.com/mozilla/pdf.js |
+| Reconnaissance de texte de Windows (Windows.Media.Ocr) | composant de Windows, non distribué | — | https://learn.microsoft.com/uwp/api/windows.media.ocr |
 | NSIS (installateur, via electron-builder) | 3.x | zlib/libpng | https://nsis.sourceforge.io |
 
 Electron inclut Chromium et d'autres composants ; leurs licences sont fournies avec Electron (fichier `LICENSES.chromium.html`).

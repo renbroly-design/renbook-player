@@ -213,6 +213,7 @@ function rowToBook(row, exists) {
     kind: row.kind,
     source: row.source,
     path: row.path,
+    fingerprint: row.fingerprint,
     size: row.size,
     title: row.title,
     author: row.author,
@@ -498,6 +499,11 @@ class Library {
     const total = files.reduce((sum, f) => sum + (f.duration || 0), 0);
     if (book.duration !== total) this.db.prepare('UPDATE books SET duration = ? WHERE id = ?').run(total, id);
     return { book: { ...book, duration: total }, files };
+  }
+
+  // Livre texte : sa « durée » est son nombre de blocs (titres et paragraphes).
+  setTextLength(id, count) {
+    this.db.prepare('UPDATE books SET duration = ? WHERE id = ?').run(count, id);
   }
 
   // Mémoire de lecture : position, progression, volume et vitesse du livre.

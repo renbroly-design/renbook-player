@@ -80,5 +80,8 @@
       "uninstallerIcon": "assets/logo/renbook.ico",
       "installerHeaderIcon": "assets/logo/renbook.ico"
     }
+  },
+  "dependencies": {
+    "pdfjs-dist": "^6.5.438"
   }
 }

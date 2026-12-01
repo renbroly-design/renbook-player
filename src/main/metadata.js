@@ -2,13 +2,15 @@
 
 // Métadonnées des livres : titre, auteur, narrateur, série, couverture…
 // Livres audio : étiquettes lues par FFprobe, couverture intégrée extraite par FFmpeg ou image du dossier.
-// Livres texte : EPUB (OPF), DOCX, ODT, FB2 et HTML. PDF, MOBI et AZW3 arrivent avec leur lecture (étape 6).
+// Livres texte : EPUB (OPF), DOCX, ODT, FB2, HTML, PDF (informations du document), MOBI et AZW3 (EXTH).
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { ZipFile } = require('./zip');
 const media = require('./media');
+const { openMobi } = require('./mobi');
+const textbook = require('./textbook');
 
 const FIELDS = ['title', 'author', 'narrator', 'series', 'seriesIndex', 'publisher', 'year', 'language', 'genre', 'description', 'isbn'];
 const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp', '.gif'];
@@ -45,6 +47,8 @@ function clean(value) {
 }
 
 function yearOf(value) {
+  const pdfDate = /^D:(\d{4})/.exec(String(value || '')); // date PDF : « D:20240115120000 »
+  if (pdfDate) return pdfDate[1];
   const match = String(value || '').match(/\b(1[5-9]\d\d|20\d\d)\b/);
   return match ? match[1] : '';
 }
@@ -320,6 +324,12 @@ async function read(info, { coversDir }) {
     else if (ext === '.odt') meta = readOdt(info.path);
     else if (ext === '.fb2') meta = await readFb2(info.path, coverFile);
     else if (ext === '.html' || ext === '.htm') meta = await readHtml(info.path);
+    else if (ext === '.pdf') meta = normalize(await textbook.pdfMetadata(info.path));
+    else if (ext === '.mobi' || ext === '.azw3') {
+      const mobi = openMobi(info.path);
+      meta = normalize(mobi.metadata);
+      if (mobi.cover) meta.cover = await writeCoverBytes(mobi.cover, '.jpg', coverFile);
+    }
     return { ...normalize({}), ...meta, cover: meta.cover || null };
   } catch {
     return { ...normalize({}), cover: null };

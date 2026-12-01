@@ -95,9 +95,10 @@ function buildTemplate(t, actions, current) {
         cmd('menu.view.textEnlarge', 'text-enlarge'),
         cmd('menu.view.textFullscreen', 'text-fullscreen', 'F11'),
         sep,
-        { label: t('menu.view.zoomIn'), accelerator: 'CmdOrCtrl+Plus', click: () => actions.zoom(1) },
-        { label: t('menu.view.zoomOut'), accelerator: 'CmdOrCtrl+-', click: () => actions.zoom(-1) },
-        { label: t('menu.view.zoomReset'), accelerator: 'CmdOrCtrl+0', click: () => actions.zoom(0) }
+        // Zoom : celui du texte quand un livre texte est ouvert, sinon celui de toute l'interface.
+        cmd('menu.view.zoomIn', 'zoom-in', 'CmdOrCtrl+Plus'),
+        cmd('menu.view.zoomOut', 'zoom-out', 'CmdOrCtrl+-'),
+        cmd('menu.view.zoomReset', 'zoom-reset', 'CmdOrCtrl+0')
       ]
     },
     {

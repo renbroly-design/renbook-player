@@ -13,8 +13,6 @@
     'convert-text': 8,
     'backup': 9,
     'restore': 9,
-    'text-enlarge': 6,
-    'text-fullscreen': 6,
     'check-updates': 9,
     'whats-new': 9
   };
@@ -111,6 +109,12 @@
 
   // --- Lecteur ---------------------------------------------------------------
   function renderJumpButtons() {
+    if (currentBook && currentBook.kind === 'text') {
+      // Livre texte : on avance et on recule de paragraphe en paragraphe.
+      $('rewind-button').textContent = t('text.previousParagraph');
+      $('forward-button').textContent = t('text.nextParagraph');
+      return;
+    }
     const seconds = settings.jumpSeconds || 30;
     $('rewind-button').textContent = t('player.rewind', { seconds });
     $('forward-button').textContent = t('player.forward', { seconds });
@@ -210,7 +214,12 @@
     audio.playbackRate = currentSpeed();
   }
 
+  function isText() {
+    return Boolean(currentBook && currentBook.kind === 'text');
+  }
+
   function absolutePosition() {
+    if (isText()) return textView.position;
     if (!player.timeline || player.fileIndex < 0) return 0;
     return player.timeline.files[player.fileIndex].start + (audio.currentTime || 0);
   }
@@ -233,8 +242,13 @@
   }
 
   // Va à une position du livre, en changeant de fichier si besoin, sans couper la lecture.
-  async function seekTo(position) {
+  // options.focus : pour un livre texte, déplacer aussi le focus (et donc la lecture de NVDA).
+  async function seekTo(position, { focus = true } = {}) {
     if (!player.timeline) return;
+    if (isText()) {
+      focusBlock(Math.round(position), { focus });
+      return;
+    }
     const wasPlaying = !audio.paused;
     const target = T.clamp(position, player.timeline);
     const { fileIndex, offset } = T.locate(target, player.timeline);
@@ -285,7 +299,9 @@
     select.replaceChildren(...player.timeline.chapters.map((chapter, index) => {
       const option = document.createElement('option');
       option.value = String(index);
-      option.textContent = `${index + 1}. ${chapterTitle(index)} (${T.clock(chapter.end - chapter.start)})`;
+      option.textContent = isText()
+        ? `${index + 1}. ${chapterTitle(index)}`
+        : `${index + 1}. ${chapterTitle(index)} (${T.clock(chapter.end - chapter.start)})`;
       return option;
     }));
     select.value = String(Math.max(0, player.chapterIndex));
@@ -310,6 +326,19 @@
     const chapter = player.timeline.chapters[index];
     $('now-playing').textContent = currentBook.author ? `${currentBook.title}, ${currentBook.author}` : currentBook.title;
     $('now-chapter').textContent = chapterLabel(index);
+    slider.hidden = false;
+    $('position-label').hidden = false;
+    if (isText()) {
+      const total = textView.blocks.length;
+      $('position').textContent = t('text.positionLine', { number: formatNumber(position + 1), total: formatNumber(total), percent: formatPercent(position / Math.max(1, total - 1)) });
+      slider.max = String(Math.max(0, total - 1));
+      if (document.activeElement !== slider || force) {
+        slider.value = String(position);
+        slider.setAttribute('aria-valuetext', textSliderValue(position));
+      }
+      if (document.activeElement !== $('chapter-select') && $('chapter-select').value !== String(index)) $('chapter-select').value = String(index);
+      return;
+    }
     $('position').textContent = t('player.positionLine', {
       inChapter: T.clock(position - chapter.start),
       chapterLength: T.clock(chapter.end - chapter.start),
@@ -352,12 +381,13 @@
     const result = await api.openBook(id);
     $('player-status').textContent = '';
     if (result.status === 'missing') { announce(t('library.missingAnnounce', { title: result.book.title })); return false; }
-    if (result.status === 'text') { announce(t('announce.comingInStep', { step: 6 })); return false; }
     if (result.status !== 'ok') { announce(t('player.openError', { title: result.book ? result.book.title : '' })); return false; }
 
     if (currentBook && !audio.paused) audio.pause();
     await savePlayback();
+    closeTextView();
     currentBook = result.book;
+    renderJumpButtons();
     player.files = result.files;
     player.timeline = T.build(result.files);
     player.volume = currentBook.volume ?? settings.volume ?? 100;
@@ -416,12 +446,20 @@
 
   function togglePlay() {
     if (!currentBook) return announce(t('announce.noBook'));
+    if (isText()) return announce(t('announce.comingInStep', { step: 7 })); // lecture à voix haute : étape 7
     if (audio.paused) play_();
     else pause();
   }
 
   function jump(direction) {
     if (!currentBook) return announce(t('announce.noBook'));
+    if (isText()) {
+      // Livre texte : paragraphe précédent ou suivant.
+      const next = textView.position + direction;
+      if (next < 0) return announce(t('text.atStart'));
+      if (next >= textView.blocks.length) return announce(t('text.atEnd'));
+      return seekTo(next);
+    }
     const target = absolutePosition() + direction * (settings.jumpSeconds || 30);
     if (target <= 0) announce(t('player.atStart'));
     else if (target >= player.timeline.duration) { announce(t('player.atEnd')); return; }
@@ -430,9 +468,9 @@
 
   async function previousChapter() {
     if (!currentBook) return announce(t('announce.noBook'));
-    const { index, start } = T.previousChapterStart(absolutePosition(), player.timeline);
+    const { index, start } = T.previousChapterStart(absolutePosition(), player.timeline, isText() ? 0 : 3);
     await seekTo(start);
-    announce(chapterLabel(index));
+    if (!isText()) announce(chapterLabel(index)); // livre texte : NVDA lit le titre qui reçoit le focus
   }
 
   async function nextChapter() {
@@ -440,7 +478,7 @@
     const next = T.nextChapterStart(absolutePosition(), player.timeline);
     if (!next) return announce(t('player.lastChapter'));
     await seekTo(next.start);
-    announce(chapterLabel(next.index));
+    if (!isText()) announce(chapterLabel(next.index));
   }
 
   function goToChapter() {
@@ -451,6 +489,12 @@
   function announcePosition() {
     if (!currentBook) return announce(t('announce.noBook'));
     const position = absolutePosition();
+    if (isText()) {
+      return announce(t('text.positionAnnounce', {
+        chapter: chapterLabel(T.chapterAt(position, player.timeline)),
+        position: textSliderValue(position)
+      }));
+    }
     const index = T.chapterAt(position, player.timeline);
     const chapter = player.timeline.chapters[index];
     announce(t('player.positionAnnounce', {
@@ -504,7 +548,7 @@
     const chapter = player.timeline && player.timeline.chapters[index];
     if (!chapter) return;
     await seekTo(chapter.start);
-    announce(t('player.wentToChapter', { chapter: chapterLabel(index) }));
+    if (!isText()) announce(t('player.wentToChapter', { chapter: chapterLabel(index) }));
   }
 
   function onChapterChange() {
@@ -515,6 +559,21 @@
   // Curseur de position : flèches = durée des sauts, Page préc./suiv. = 5 minutes, Début/Fin.
   function onPositionKeyDown(event) {
     if (!currentBook) return;
+    if (isText()) {
+      // Paragraphe par paragraphe ; Page préc./suiv. : 10 paragraphes. Le focus reste sur le curseur.
+      const moves = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10 };
+      let target = null;
+      if (event.key in moves) target = textView.position + moves[event.key];
+      if (event.key === 'Home') target = 0;
+      if (event.key === 'End') target = textView.blocks.length - 1;
+      if (target === null) return;
+      event.preventDefault();
+      focusBlock(Math.max(0, Math.min(textView.blocks.length - 1, target)), { focus: false });
+      const slider = $('position-slider');
+      slider.value = String(textView.position);
+      slider.setAttribute('aria-valuetext', textSliderValue(textView.position));
+      return;
+    }
     const step = settings.jumpSeconds || 30;
     const moves = { ArrowRight: step, ArrowUp: step, ArrowLeft: -step, ArrowDown: -step, PageUp: 300, PageDown: -300 };
     let target = null;
@@ -524,6 +583,240 @@
     if (target === null) return;
     event.preventDefault();
     seekTo(target);
+  }
+
+  // --- Livres texte : fenêtre de texte -----------------------------------------
+  const textView = { blocks: [], nodes: [], position: 0, fullscreen: false, lastSaved: -1, observerTimer: null };
+
+  function formatNumber(n) {
+    return new Intl.NumberFormat(language).format(n);
+  }
+
+  function textSliderValue(position) {
+    const total = textView.blocks.length;
+    return t('text.sliderValue', { number: formatNumber(position + 1), total: formatNumber(total), percent: formatPercent(position / Math.max(1, total - 1)) });
+  }
+
+  function renderTextContent() {
+    const container = $('text-content');
+    const fragment = document.createDocumentFragment();
+    textView.nodes = textView.blocks.map((block, index) => {
+      const el = document.createElement(block.k === 'h' ? 'h3' : 'p');
+      el.textContent = block.t;
+      el.tabIndex = -1; // focalisable par programme : NVDA lit le paragraphe qui reçoit le focus
+      el.dataset.i = String(index);
+      fragment.append(el);
+      return el;
+    });
+    container.replaceChildren(fragment);
+    container.lang = currentBook.language || language;
+    applyTextZoom();
+  }
+
+  function applyTextZoom() {
+    $('text-content').style.fontSize = `${(settings.textZoom || 100) * 1.15 / 100}rem`;
+  }
+
+  function setTextPosition(index) {
+    if (!isText() || index < 0 || index >= textView.blocks.length) return;
+    textView.position = index;
+    player.chapterIndex = T.chapterAt(index, player.timeline);
+    renderPosition(true);
+    // Mémoire de lecture : enregistrée au plus toutes les 10 secondes pendant la lecture.
+    if (index !== textView.lastSaved && Date.now() - player.lastSave > SAVE_EVERY_MS) {
+      textView.lastSaved = index;
+      savePlayback();
+    }
+  }
+
+  function focusBlock(index, { focus = true } = {}) {
+    const node = textView.nodes[Math.max(0, Math.min(textView.nodes.length - 1, index))];
+    if (!node) return;
+    node.scrollIntoView({ block: 'start' });
+    if (focus) node.focus({ preventScroll: true });
+    setTextPosition(Number(node.dataset.i));
+  }
+
+  // Défilement (souris, ou NVDA qui fait défiler en lisant) : le premier paragraphe visible
+  // devient la position de lecture.
+  function onTextScroll() {
+    clearTimeout(textView.observerTimer);
+    textView.observerTimer = setTimeout(() => {
+      const region = $('region-text');
+      const box = region.getBoundingClientRect();
+      const el = document.elementFromPoint(box.left + box.width / 2, box.top + 24);
+      const block = el && el.closest('[data-i]');
+      if (block && $('text-content').contains(block)) setTextPosition(Number(block.dataset.i));
+    }, 250);
+  }
+
+  function showReadingLayout(on) {
+    document.body.classList.toggle('reading', on);
+    $('region-text').hidden = !on;
+    if (!on) {
+      document.body.classList.remove('text-large');
+      if (textView.fullscreen) setTextFullscreen(false);
+    }
+  }
+
+  function closeTextView() {
+    if (!textView.blocks.length) return;
+    textView.blocks = [];
+    textView.nodes = [];
+    $('text-content').replaceChildren();
+    showReadingLayout(false);
+  }
+
+  function chaptersWithEnds(chapters, total) {
+    return chapters.map((c, i) => ({ title: c.title, start: c.start, end: i + 1 < chapters.length ? chapters[i + 1].start : total }));
+  }
+
+  // Ouvre un livre texte : texte affiché, position reprise, focus sur le paragraphe en cours.
+  async function openTextBook(id, { allowOcr = true } = {}) {
+    $('player-status').textContent = t('text.opening');
+    let result = await api.openTextBook(id);
+    $('player-status').textContent = '';
+    if (result.status === 'needs-ocr') {
+      if (!result.ocrAvailable) { announce(t('ocr.unavailable', { title: result.book.title })); return false; }
+      if (!allowOcr) { announce(t('ocr.needed', { title: result.book.title })); return false; }
+      result = await runOcr(result.book, result.pages);
+      if (!result) return false;
+    }
+    const messages = {
+      missing: 'library.missingAnnounce', drm: 'text.drm', unsupported: 'text.unsupported', empty: 'text.empty', error: 'player.openError'
+    };
+    if (result.status !== 'ok') {
+      announce(t(messages[result.status] || 'player.openError', { title: result.book ? result.book.title : '' }));
+      return false;
+    }
+    if (currentBook && !audio.paused) audio.pause();
+    await savePlayback();
+    // Plus de son en cours : un livre texte se lit à l'écran (et à voix haute à l'étape 7).
+    audio.removeAttribute('src');
+    player.files = [];
+    player.fileIndex = -1;
+    currentBook = result.book;
+    textView.blocks = result.blocks;
+    player.timeline = { duration: result.blocks.length, files: [], chapters: chaptersWithEnds(result.chapters, result.blocks.length) };
+    player.volume = currentBook.volume ?? settings.volume ?? 100;
+    player.speed = currentBook.speed ?? settings.speed ?? 1;
+    const start = currentBook.finished ? 0 : Math.max(0, Math.min(result.blocks.length - 1, Math.round(currentBook.position || 0)));
+    textView.position = start;
+    textView.lastSaved = start;
+    player.chapterIndex = T.chapterAt(start, player.timeline);
+    renderTextContent();
+    showReadingLayout(true);
+    renderJumpButtons();
+    renderVolume();
+    renderSpeed();
+    renderChapters();
+    updateBookAvailability();
+    renderPlayerCover();
+    renderPosition(true);
+    announce(t(start > 0 ? 'text.resumed' : 'text.opened', { title: currentBook.title, chapter: chapterLabel(player.chapterIndex) }));
+    // Le focus va sur le paragraphe en cours, après l'annonce : NVDA le lit ensuite.
+    setTimeout(() => focusBlock(start), 700);
+    return true;
+  }
+
+  // --- Reconnaissance de texte (OCR) des PDF scannés --------------------------
+  let ocrCancelled = false;
+
+  async function runOcr(book, pages) {
+    const ok = await confirmDialog({
+      title: t('ocr.title'),
+      message: tCount('ocr.question', pages, { title: book.title }),
+      confirm: t('ocr.start')
+    });
+    if (!ok) return null;
+    ocrCancelled = false;
+    const dialog = $('ocr-dialog');
+    const progress = $('ocr-progress');
+    progress.value = 0;
+    $('ocr-progress-text').textContent = t('ocr.preparing');
+    dialog.showModal();
+    $('ocr-cancel').focus();
+    let doc = null;
+    try {
+      const pdfjs = await import('../../node_modules/pdfjs-dist/build/pdf.min.mjs');
+      pdfjs.GlobalWorkerOptions.workerSrc = new URL('../../node_modules/pdfjs-dist/build/pdf.worker.min.mjs', location.href).href;
+      const data = await api.ocrPdfData(book.id);
+      doc = await pdfjs.getDocument({ data, isEvalSupported: false }).promise;
+      const recognized = [];
+      let lastStep = 0;
+      for (let n = 1; n <= doc.numPages; n++) {
+        if (ocrCancelled) break;
+        const page = await doc.getPage(n);
+        const base = page.getViewport({ scale: 1 });
+        const viewport = page.getViewport({ scale: Math.min(3, 2200 / base.width) });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.ceil(viewport.width);
+        canvas.height = Math.ceil(viewport.height);
+        const context = canvas.getContext('2d');
+        context.fillStyle = '#ffffff';
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvas, canvasContext: context, viewport }).promise;
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+        const answer = await api.ocrPage(await blob.arrayBuffer());
+        page.cleanup();
+        if (answer.status === 'no-language' || answer.status === 'unavailable') {
+          announce(t(answer.status === 'no-language' ? 'ocr.noLanguage' : 'ocr.unavailable', { title: book.title }));
+          return null;
+        }
+        recognized.push(answer.status === 'ok' ? answer.lines : []);
+        const percent = Math.round((n / doc.numPages) * 100);
+        progress.value = percent;
+        $('ocr-progress-text').textContent = t('ocr.progress', { page: n, count: doc.numPages, percent: formatPercent(percent / 100) });
+        // Annonce tous les 10 %, pour suivre sans être interrompu à chaque page.
+        if (percent >= lastStep + 10) {
+          lastStep = percent - (percent % 10);
+          announce(t('ocr.progressAnnounce', { percent: formatPercent(lastStep / 100) }));
+        }
+      }
+      if (ocrCancelled) {
+        announce(t('ocr.cancelled'));
+        return null;
+      }
+      announce(t('ocr.done'));
+      return api.ocrFinish(book.id, recognized);
+    } catch {
+      announce(t('ocr.error', { title: book.title }));
+      return null;
+    } finally {
+      if (doc) await (typeof doc.destroy === 'function' ? doc.destroy() : doc.loadingTask.destroy());
+      if (dialog.open) dialog.close();
+    }
+  }
+
+  // --- Zoom, agrandissement, plein écran ------------------------------------
+  async function zoom(direction) {
+    if (isText()) {
+      const current = settings.textZoom || 100;
+      const next = direction === 0 ? 100 : Math.max(50, Math.min(400, current + direction * 10));
+      await saveSettings({ textZoom: next });
+      applyTextZoom();
+      focusBlock(textView.position, { focus: false }); // garder le même paragraphe en haut
+      announce(t('text.zoom', { percent: formatPercent(next / 100) }));
+    } else {
+      await api.zoomInterface(direction);
+      announce(t('announce.zoom'));
+    }
+  }
+
+  function toggleTextLarge() {
+    if (!isText()) return announce(t('text.noText'));
+    const large = document.body.classList.toggle('text-large');
+    focusBlock(textView.position, { focus: false });
+    announce(t(large ? 'text.enlarged' : 'text.normalSize'));
+  }
+
+  async function setTextFullscreen(on) {
+    if (on && !isText()) return announce(t('text.noText'));
+    textView.fullscreen = on;
+    document.body.classList.toggle('text-fullscreen', on);
+    await api.setFullScreen(on);
+    focusBlock(textView.position);
+    announce(t(on ? 'text.fullscreenOn' : 'text.fullscreenOff'));
   }
 
   // --- Boîte de confirmation générique ----------------------------------------
@@ -542,12 +835,16 @@
   // --- Signets et notes ------------------------------------------------------
   // Titre automatique : « Chapitre 3 sur 12 : Arrakis, 12:30 ».
   function autoBookmarkTitle(position) {
+    if (isText()) {
+      return t('bookmarks.autoTitleText', { chapter: chapterLabel(T.chapterAt(position, player.timeline)), number: formatNumber(position + 1) });
+    }
     const index = T.chapterAt(position, player.timeline);
     const chapter = player.timeline.chapters[index];
     return t('bookmarks.autoTitle', { chapter: chapterLabel(index), time: T.clock(position - chapter.start) });
   }
 
   function bookmarkWhere(position) {
+    if (isText()) return t('bookmarks.whereText', { position: textSliderValue(position) });
     return t('bookmarks.where', { time: T.clock(position), total: T.clock(player.timeline.duration) });
   }
 
@@ -1059,8 +1356,8 @@
       announce(t('library.missingAnnounce', { title: book.title }));
       return;
     }
-    if (book.kind !== 'audio') {
-      announce(t('announce.comingInStep', { step: 6 })); // lecture des livres texte : étape 6
+    if (book.kind === 'text') {
+      openTextBook(book.id);
       return;
     }
     openAudioBook(book.id, { play: true }).then((ok) => { if (ok) $('play-button').focus(); });
@@ -1371,7 +1668,13 @@
     'shortcuts': openShortcuts,
     'licenses': openLicenses,
     'theme-changed': () => announce(t('announce.theme', { name: t(`settings.theme.${settings.theme}`) })),
-    'zoom-changed': () => announce(t('announce.zoom'))
+    'zoom-changed': () => announce(t('announce.zoom')),
+    'zoom-in': () => zoom(1),
+    'zoom-out': () => zoom(-1),
+    'zoom-reset': () => zoom(0),
+    'text-enlarge': toggleTextLarge,
+    'text-fullscreen': () => setTextFullscreen(!textView.fullscreen),
+    'left-fullscreen': () => { if (textView.fullscreen) setTextFullscreen(false); }
   };
   for (const command of Object.keys(COMING_IN_STEP)) commands[command] = () => comingSoon(command);
 
@@ -1388,6 +1691,11 @@
 
   function onKeyDown(event) {
     if (isDialogOpen()) return;
+    if (event.key === 'Escape' && textView.fullscreen) {
+      event.preventDefault();
+      setTextFullscreen(false);
+      return;
+    }
     const onlyCtrl = event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey;
     if (onlyCtrl && (event.key === 'ArrowLeft' || event.key === 'ArrowRight') && !isTextField(event.target)) {
       event.preventDefault();
@@ -1449,6 +1757,13 @@
     $('sleep-enabled').addEventListener('change', updateSleepForm);
     $('sleep-choice').addEventListener('change', updateSleepForm);
     $('sleep-dialog').addEventListener('close', onSleepDialogClosed);
+    $('text-content').addEventListener('focusin', (event) => {
+      const block = event.target.closest('[data-i]');
+      if (block) setTextPosition(Number(block.dataset.i));
+    });
+    $('region-text').addEventListener('scroll', onTextScroll, { passive: true });
+    $('ocr-cancel').addEventListener('click', () => { ocrCancelled = true; $('ocr-progress-text').textContent = t('ocr.cancelling'); });
+    $('ocr-dialog').addEventListener('cancel', (event) => { event.preventDefault(); ocrCancelled = true; });
     // Métadonnées complétées en arrière-plan : liste et panneau mis à jour sans déplacer le focus.
     api.onLibraryChanged(async () => {
       await refreshLibrary();
@@ -1480,9 +1795,12 @@
     if (settings.language === null) {
       $('welcome-form').elements.language.value = language;
       $('welcome-dialog').showModal();
-    } else if (settings.resumeLastBook && settings.lastBookId && books.some((b) => b.id === settings.lastBookId && !b.missing && b.kind === 'audio')) {
+    } else if (settings.resumeLastBook && settings.lastBookId && books.some((b) => b.id === settings.lastBookId && !b.missing)) {
       // Reprise du dernier livre, sans lancer la lecture.
-      if (await openAudioBook(settings.lastBookId, { play: false })) $('play-button').focus();
+      const last = books.find((b) => b.id === settings.lastBookId);
+      if (last.kind === 'text') {
+        if (!(await openTextBook(last.id, { allowOcr: false }))) focusStart();
+      } else if (await openAudioBook(settings.lastBookId, { play: false })) $('play-button').focus();
       else focusStart();
     } else {
       focusStart();

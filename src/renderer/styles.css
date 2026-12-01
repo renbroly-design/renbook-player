@@ -134,6 +134,32 @@ output { color: var(--muted); margin-left: 0.5rem; }
 input[type="text"] { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 0.4rem 0.5rem; width: 100%; }
 textarea.prose { font-family: inherit; font-size: 1rem; max-width: none; }
 
+/* Lecture d'un livre texte : le texte sous le lecteur, au centre. */
+body.reading .layout {
+  grid-template-columns: minmax(220px, 22%) minmax(340px, 1fr) minmax(200px, 20%);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+body.reading #region-library { grid-column: 1; grid-row: 1 / span 2; }
+body.reading #region-player { grid-column: 2; grid-row: 1; max-height: 42vh; border-bottom: 1px solid var(--border); }
+body.reading #region-metadata { grid-column: 3; grid-row: 1 / span 2; }
+body.reading #region-text { grid-column: 2; grid-row: 2; border-top: none; }
+
+/* Fenêtre de texte agrandie : ni bibliothèque ni métadonnées. */
+body.text-large .layout { grid-template-columns: minmax(0, 1fr); }
+body.text-large #region-library, body.text-large #region-metadata { display: none; }
+body.text-large #region-player, body.text-large #region-text { grid-column: 1; }
+
+/* Plein écran : le texte seul. */
+body.text-fullscreen #region-library, body.text-fullscreen #region-metadata, body.text-fullscreen #region-player { display: none; }
+body.text-fullscreen .layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+body.text-fullscreen #region-text { grid-column: 1; grid-row: 1; padding: 2rem 1rem; }
+
+.text-content { max-width: 46em; margin: 0 auto; font-size: 1.15rem; line-height: 1.7; }
+.text-content p { margin: 0 0 0.9em; }
+.text-content h3 { font-size: 1.3em; margin: 1.6em 0 0.6em; color: var(--accent); }
+.text-content [data-i]:focus { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: 2px; }
+progress { width: 100%; height: 1.2rem; accent-color: var(--accent); }
+
 /* Focus toujours bien visible. */
 :focus-visible {
   outline: 3px solid var(--focus);
