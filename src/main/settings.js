@@ -10,6 +10,7 @@ const JUMP_SECONDS = [10, 15, 30, 60];
 const SPEED_MIN = 0.5;
 const SPEED_MAX = 3;
 const VOLUME_MAX = 150;
+const AUTO_REWIND_SECONDS = [0, 5, 10, 15, 30];
 const LIBRARY_FILTERS = ['all', 'in-progress', 'finished', 'unread', 'audio', 'text'];
 const LIBRARY_SORTS = ['title', 'author', 'series', 'added', 'last-played'];
 
@@ -22,7 +23,11 @@ const DEFAULTS = Object.freeze({
   jumpSeconds: 30,
   checkUpdatesAtStartup: true,
   libraryFilter: 'all',
-  librarySort: 'title'
+  librarySort: 'title',
+  autoRewindSeconds: 10, // recul automatique après une pause de plus de 5 minutes (0 = désactivé)
+  normalize: false, // normalisation du volume
+  resumeLastBook: true, // rouvrir le dernier livre au démarrage (sans lancer la lecture)
+  lastBookId: null
 });
 
 function roundSpeed(value) {
@@ -41,6 +46,10 @@ function sanitize(raw) {
     if (typeof raw.checkUpdatesAtStartup === 'boolean') s.checkUpdatesAtStartup = raw.checkUpdatesAtStartup;
     if (LIBRARY_FILTERS.includes(raw.libraryFilter)) s.libraryFilter = raw.libraryFilter;
     if (LIBRARY_SORTS.includes(raw.librarySort)) s.librarySort = raw.librarySort;
+    if (AUTO_REWIND_SECONDS.includes(raw.autoRewindSeconds)) s.autoRewindSeconds = raw.autoRewindSeconds;
+    if (typeof raw.normalize === 'boolean') s.normalize = raw.normalize;
+    if (typeof raw.resumeLastBook === 'boolean') s.resumeLastBook = raw.resumeLastBook;
+    if (raw.lastBookId === null || (Number.isInteger(raw.lastBookId) && raw.lastBookId > 0)) s.lastBookId = raw.lastBookId;
   }
   return s;
 }
@@ -92,5 +101,5 @@ function adoptInstallerLanguage(store, directory) {
 
 module.exports = {
   SettingsStore, sanitize, adoptInstallerLanguage, roundSpeed,
-  THEMES, JUMP_SECONDS, LIBRARY_FILTERS, LIBRARY_SORTS, SPEED_MIN, SPEED_MAX, VOLUME_MAX, DEFAULTS
+  THEMES, JUMP_SECONDS, AUTO_REWIND_SECONDS, LIBRARY_FILTERS, LIBRARY_SORTS, SPEED_MIN, SPEED_MAX, VOLUME_MAX, DEFAULTS
 };

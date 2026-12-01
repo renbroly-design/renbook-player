@@ -201,3 +201,70 @@ test('tris par titre, auteur, série, date d\'ajout, dernière écoute', () => {
   assert.deepEqual(ids(filterAndSort(BOOKS, { sort: 'added' })), [4, 1, 2, 3]);
   assert.deepEqual(ids(filterAndSort(BOOKS, { sort: 'last-played' })), [3, 1, 4, 2]);
 });
+
+// --- Lecture : durées, chapitres, mémoire de lecture ----------------------------
+
+test('préparation à la lecture : chaque fichier n\'est analysé qu\'une fois', async () => {
+  const dir = tempDir();
+  const folder = path.join(dir, 'Livre');
+  write(path.join(folder, '1.mp3'), 'a');
+  write(path.join(folder, '2.mp3'), 'b');
+  const lib = newLibrary(dir);
+  const { added: [{ id }] } = await lib.importPaths([folder]);
+  let calls = 0;
+  const probe = async (file) => {
+    calls++;
+    return { duration: file.endsWith('1.mp3') ? 60 : 90, chapters: [], tags: { title: `Titre ${path.basename(file)}` } };
+  };
+  const first = await lib.prepareForPlayback(id, probe);
+  assert.equal(first.book.duration, 150);
+  assert.deepEqual(first.files.map((f) => [f.duration, f.title]), [[60, 'Titre 1.mp3'], [90, 'Titre 2.mp3']]);
+  await lib.prepareForPlayback(id, probe);
+  assert.equal(calls, 2);
+  lib.close();
+});
+
+test('mémoire de lecture : position, progression, volume et vitesse gardés après fermeture', async () => {
+  const dir = tempDir();
+  const lib = newLibrary(dir, { now: () => 1000 });
+  const { added: [{ id }] } = await lib.importPaths([write(path.join(dir, 'Livre.m4b'), 'x')]);
+  await lib.prepareForPlayback(id, async () => ({ duration: 200, chapters: [], tags: {} }));
+  lib.savePlayback(id, { position: 50, volume: 120, speed: 1.25 });
+  lib.close();
+  const reopened = newLibrary(dir);
+  const book = reopened.get(id);
+  assert.equal(book.position, 50);
+  assert.equal(book.progress, 0.25);
+  assert.equal(book.volume, 120);
+  assert.equal(book.speed, 1.25);
+  assert.equal(book.lastPlayedAt, 1000);
+  assert.equal(book.finished, false);
+  reopened.savePlayback(id, { position: 200 });
+  assert.equal(reopened.get(id).finished, true);
+  assert.equal(reopened.get(id).progress, 1);
+  reopened.close();
+});
+
+test('une bibliothèque de l\'étape 2 est mise à jour sans perte', async () => {
+  const dir = tempDir();
+  const { DatabaseSync } = require('node:sqlite');
+  const file = path.join(dir, 'data', 'renbook.db');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const old = new DatabaseSync(file);
+  old.exec(`CREATE TABLE books (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, source TEXT NOT NULL,
+    path TEXT NOT NULL, path_key TEXT NOT NULL UNIQUE, fingerprint TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0,
+    title TEXT NOT NULL, author TEXT NOT NULL DEFAULT '', narrator TEXT NOT NULL DEFAULT '', series TEXT NOT NULL DEFAULT '',
+    series_index REAL, isbn TEXT NOT NULL DEFAULT '', added_at INTEGER NOT NULL, last_played_at INTEGER,
+    progress REAL NOT NULL DEFAULT 0, finished INTEGER NOT NULL DEFAULT 0);
+    CREATE TABLE book_files (book_id INTEGER NOT NULL REFERENCES books (id) ON DELETE CASCADE, position INTEGER NOT NULL,
+    path TEXT NOT NULL, PRIMARY KEY (book_id, position));
+    INSERT INTO books (kind, source, path, path_key, fingerprint, title, added_at) VALUES ('audio', 'file', '/a.mp3', '/a.mp3', 'f', 'Ancien', 1);
+    PRAGMA user_version = 1;`);
+  old.close();
+  const lib = new Library(file);
+  const [book] = lib.all();
+  assert.equal(book.title, 'Ancien');
+  assert.equal(book.position, 0);
+  assert.equal(book.duration, null);
+  lib.close();
+});

@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src renbook-media:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title data-i18n="app.name">Renbook Player</title>
   <link rel="stylesheet" href="styles.css">
@@ -66,8 +66,10 @@
       <div class="player-header">
         <img id="player-logo" src="../../assets/logo/renbook-logo-1024.png" alt="" width="72" height="72">
         <div>
-          <p id="now-playing" class="now-playing" data-i18n="player.nothing">Aucun livre en lecture.</p>
-          <p id="position" class="hint" data-i18n="player.noPosition">Position : aucune.</p>
+          <p id="now-playing" class="now-playing">Aucun livre en lecture.</p>
+          <p id="now-chapter"></p>
+          <p id="position" class="hint">Position : aucune.</p>
+          <p id="player-status" class="hint"></p>
         </div>
       </div>
 
@@ -80,10 +82,13 @@
         <button type="button" class="needs-book" data-command="next-chapter" data-i18n="player.nextChapter">Chapitre suivant</button>
       </div>
 
+      <label for="position-slider" id="position-label" data-i18n="player.positionSlider" hidden>Position dans le livre</label>
+      <input type="range" id="position-slider" min="0" max="0" step="1" value="0" aria-describedby="position-hint" hidden>
+      <p id="position-hint" class="visually-hidden" data-i18n="player.positionHint">Flèches : durée des sauts. Page précédente et Page suivante : 5 minutes.</p>
+
       <label for="chapter-select" data-i18n="player.chapter">Chapitre</label>
-      <select id="chapter-select">
-        <option value="" data-i18n="player.noChapter">Aucun chapitre</option>
-      </select>
+      <select id="chapter-select" aria-describedby="chapter-hint"></select>
+      <p id="chapter-hint" class="hint" data-i18n="player.chapterHint">Flèches pour parcourir les chapitres, Entrée pour y aller.</p>
 
       <div class="field-row">
         <div>
@@ -151,6 +156,22 @@
         <option value="30" data-i18n="settings.jump.30">30 secondes</option>
         <option value="60" data-i18n="settings.jump.60">60 secondes</option>
       </select>
+      <label for="settings-rewind" data-i18n="settings.autoRewind">Recul automatique après une pause de plus de 5 minutes</label>
+      <select id="settings-rewind" name="autoRewindSeconds">
+        <option value="0" data-i18n="settings.autoRewind.0">Désactivé</option>
+        <option value="5" data-i18n="settings.jump.5">5 secondes</option>
+        <option value="10" data-i18n="settings.jump.10">10 secondes</option>
+        <option value="15" data-i18n="settings.jump.15">15 secondes</option>
+        <option value="30" data-i18n="settings.jump.30">30 secondes</option>
+      </select>
+      <div class="checkbox">
+        <input type="checkbox" id="settings-normalize" name="normalize">
+        <label for="settings-normalize" data-i18n="settings.normalize">Normaliser le volume (voix plus régulière)</label>
+      </div>
+      <div class="checkbox">
+        <input type="checkbox" id="settings-resume" name="resumeLastBook">
+        <label for="settings-resume" data-i18n="settings.resumeLastBook">Rouvrir le dernier livre au démarrage</label>
+      </div>
       <div class="checkbox">
         <input type="checkbox" id="settings-updates" name="checkUpdatesAtStartup">
         <label for="settings-updates" data-i18n="settings.checkUpdates">Rechercher les mises à jour au démarrage</label>
@@ -206,6 +227,7 @@
     </form>
   </dialog>
 
+  <script src="timeline.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

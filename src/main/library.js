@@ -125,8 +125,38 @@ const SCHEMA = `
     path TEXT NOT NULL,
     PRIMARY KEY (book_id, position)
   );
-  PRAGMA user_version = 1;
 `;
+
+// Évolutions de la base, appliquées dans l'ordre au démarrage (PRAGMA user_version).
+const MIGRATIONS = [
+  // 1 : création (SCHEMA ci-dessus)
+  () => {},
+  // 2 : lecture — position, durée, volume et vitesse par livre ; durée et chapitres par fichier.
+  (db) => db.exec(`
+    ALTER TABLE books ADD COLUMN position REAL NOT NULL DEFAULT 0;
+    ALTER TABLE books ADD COLUMN duration REAL;
+    ALTER TABLE books ADD COLUMN volume INTEGER;
+    ALTER TABLE books ADD COLUMN speed REAL;
+    ALTER TABLE book_files ADD COLUMN duration REAL;
+    ALTER TABLE book_files ADD COLUMN chapters TEXT;
+    ALTER TABLE book_files ADD COLUMN title TEXT;
+  `)
+];
+
+function migrate(db) {
+  const current = db.prepare('PRAGMA user_version').get().user_version;
+  for (let version = current; version < MIGRATIONS.length; version++) {
+    db.exec('BEGIN');
+    try {
+      MIGRATIONS[version](db);
+      db.exec(`PRAGMA user_version = ${version + 1}`);
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+}
 
 function rowToBook(row, exists) {
   return {
@@ -145,6 +175,10 @@ function rowToBook(row, exists) {
     lastPlayedAt: row.last_played_at,
     progress: row.progress,
     finished: Boolean(row.finished),
+    position: row.position ?? 0,
+    duration: row.duration ?? null,
+    volume: row.volume ?? null,
+    speed: row.speed ?? null,
     fileCount: row.file_count ?? 1,
     missing: !exists(row.path)
   };
@@ -196,6 +230,7 @@ class Library {
     this.db = new DatabaseSync(file);
     this.db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
     this.db.exec(SCHEMA);
+    migrate(this.db);
     this.platform = platform;
     this.now = now;
   }
@@ -302,6 +337,46 @@ class Library {
       this.db.exec('ROLLBACK');
       throw error;
     }
+  }
+
+  // Prépare un livre pour la lecture : durée et chapitres de chaque fichier, analysés une seule fois
+  // puis gardés dans la base. probe(file) → { duration, chapters, tags }.
+  async prepareForPlayback(id, probe) {
+    const book = this.get(id);
+    if (!book) return null;
+    const rows = this.db.prepare('SELECT position, path, duration, chapters, title FROM book_files WHERE book_id = ? ORDER BY position').all(id);
+    const update = this.db.prepare('UPDATE book_files SET duration = ?, chapters = ?, title = ? WHERE book_id = ? AND position = ?');
+    const files = [];
+    for (const row of rows) {
+      let { duration, chapters, title } = row;
+      if (duration == null) {
+        const info = await probe(row.path);
+        duration = info.duration;
+        chapters = JSON.stringify(info.chapters);
+        title = info.tags.title || titleFromName(path.basename(row.path));
+        update.run(duration, chapters, title, id, row.position);
+      }
+      files.push({ index: row.position, path: row.path, duration, title, chapters: JSON.parse(chapters || '[]') });
+    }
+    const total = files.reduce((sum, f) => sum + (f.duration || 0), 0);
+    if (book.duration !== total) this.db.prepare('UPDATE books SET duration = ? WHERE id = ?').run(total, id);
+    return { book: { ...book, duration: total }, files };
+  }
+
+  // Mémoire de lecture : position, progression, volume et vitesse du livre.
+  savePlayback(id, { position, volume, speed, finished }) {
+    const book = this.get(id);
+    if (!book) return false;
+    const duration = book.duration || 0;
+    const pos = Math.max(0, Math.min(Number(position) || 0, duration || Infinity));
+    const done = Boolean(finished) || (duration > 0 && pos >= duration - 1);
+    const progress = done ? 1 : (duration > 0 ? pos / duration : 0);
+    this.db.prepare(`
+      UPDATE books SET position = ?, progress = ?, finished = ?, last_played_at = ?,
+        volume = COALESCE(?, volume), speed = COALESCE(?, speed)
+      WHERE id = ?`).run(pos, progress, done ? 1 : 0, this.now(),
+      Number.isInteger(volume) ? volume : null, typeof speed === 'number' ? speed : null, id);
+    return true;
   }
 
   // Retire le livre de la bibliothèque. Le fichier d'origine n'est jamais touché.

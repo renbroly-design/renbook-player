@@ -25,7 +25,28 @@ jobs:
       - name: Installer les dépendances
         run: npm ci
 
+      - name: Récupérer FFmpeg (version LGPL)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download latest --repo BtbN/FFmpeg-Builds --pattern "ffmpeg-n*-latest-win64-lgpl-[0-9]*.zip" --dir ffmpeg-download
+          $zip = Get-ChildItem ffmpeg-download -Filter *.zip | Sort-Object Name | Select-Object -Last 1
+          if (-not $zip) { throw "Archive FFmpeg LGPL introuvable" }
+          Expand-Archive $zip.FullName -DestinationPath ffmpeg-extract
+          New-Item -ItemType Directory -Force vendor/ffmpeg | Out-Null
+          Get-ChildItem ffmpeg-extract -Recurse -Include ffmpeg.exe, ffprobe.exe | Copy-Item -Destination vendor/ffmpeg
+          Get-ChildItem ffmpeg-extract -Recurse -Filter LICENSE.txt | Select-Object -First 1 | Copy-Item -Destination vendor/ffmpeg/LICENSE.txt
+          $zip.Name | Out-File -Encoding utf8 vendor/ffmpeg/VERSION.txt
+          if (-not (Test-Path vendor/ffmpeg/ffprobe.exe)) { throw "ffprobe.exe manquant" }
+          # Sécurité licence : aucune option GPL ne doit être activée.
+          $config = & vendor/ffmpeg/ffmpeg.exe -hide_banner -buildconf | Out-String
+          if ($config -match "--enable-gpl") { throw "Cette version de FFmpeg est sous GPL : refusée" }
+          Write-Host "FFmpeg : $($zip.Name)"
+
       - name: Lancer les tests
+        env:
+          RENBOOK_FFMPEG_DIR: ${{ github.workspace }}\vendor\ffmpeg
         run: npm test
 
       - name: Fabriquer l'installateur
