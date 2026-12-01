@@ -103,7 +103,7 @@
         </div>
       </div>
 
-      <p id="sleep-status" class="hint" data-i18n="player.sleepOff">Minuterie de sommeil désactivée.</p>
+      <p id="sleep-status" class="hint">Minuterie de sommeil désactivée.</p>
     </main>
 
     <!-- Métadonnées -->
@@ -221,6 +221,86 @@
       <textarea id="meta-description" name="description" rows="6" class="prose"></textarea>
       <div class="dialog-buttons">
         <button type="submit" value="save" data-i18n="settings.save">Enregistrer</button>
+        <button type="submit" value="cancel" data-i18n="settings.cancel" formnovalidate>Annuler</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Ajout d'une note, ou modification d'un signet. -->
+  <dialog id="bookmark-dialog" aria-labelledby="bookmark-dialog-title">
+    <form method="dialog" id="bookmark-form">
+      <h2 id="bookmark-dialog-title">Ajouter une note</h2>
+      <p id="bookmark-dialog-position" class="hint"></p>
+      <label for="bookmark-title" data-i18n="bookmarks.titleField">Titre du signet</label>
+      <input type="text" id="bookmark-title" name="title" required maxlength="300">
+      <label for="bookmark-note" data-i18n="bookmarks.noteField">Note</label>
+      <textarea id="bookmark-note" name="note" rows="8" class="prose" maxlength="20000"></textarea>
+      <div class="dialog-buttons">
+        <button type="submit" value="save" data-i18n="settings.save">Enregistrer</button>
+        <button type="submit" value="cancel" data-i18n="settings.cancel" formnovalidate>Annuler</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Liste des signets et notes du livre. -->
+  <dialog id="bookmarks-dialog" aria-labelledby="bookmarks-title">
+    <form method="dialog">
+      <h2 id="bookmarks-title">Signets et notes</h2>
+      <label for="bookmark-list" id="bookmark-list-label" data-i18n="bookmarks.list">Signets, dans l'ordre du livre</label>
+      <select id="bookmark-list" size="10" aria-describedby="bookmark-list-hint"></select>
+      <p id="bookmark-list-hint" class="hint" data-i18n="bookmarks.listHint">Entrée pour aller au signet, Suppr pour le supprimer.</p>
+      <p id="bookmarks-empty" class="empty" data-i18n="bookmarks.empty" hidden>Aucun signet pour ce livre. Ctrl+B ajoute un signet, Ctrl+Maj+B une note.</p>
+      <p id="bookmark-detail" class="bookmark-detail"></p>
+      <div class="dialog-buttons">
+        <button type="button" id="bookmark-go" data-i18n="bookmarks.go">Aller au signet</button>
+        <button type="button" id="bookmark-edit" data-i18n="bookmarks.edit">Modifier…</button>
+        <button type="button" id="bookmark-delete" data-i18n="bookmarks.delete">Supprimer…</button>
+        <button type="button" id="bookmark-export" data-i18n="bookmarks.export">Exporter les notes…</button>
+        <button type="submit" value="close" data-i18n="dialog.close">Fermer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Confirmation générique. -->
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-desc">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-desc"></p>
+      <div class="dialog-buttons">
+        <button type="submit" value="yes" id="confirm-yes"></button>
+        <button type="submit" value="no" data-i18n="settings.cancel" autofocus>Annuler</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Minuterie de sommeil. -->
+  <dialog id="sleep-dialog" aria-labelledby="sleep-title">
+    <form method="dialog" id="sleep-form">
+      <h2 id="sleep-title" data-i18n="sleep.title">Minuterie de sommeil</h2>
+      <div class="checkbox">
+        <input type="checkbox" id="sleep-enabled" name="enabled">
+        <label for="sleep-enabled" data-i18n="sleep.enable">Activer la minuterie de sommeil</label>
+      </div>
+      <label for="sleep-choice" data-i18n="sleep.stopAfter">Arrêter la lecture</label>
+      <select id="sleep-choice" name="choice">
+        <option value="5" data-i18n="sleep.m5">Dans 5 minutes</option>
+        <option value="10" data-i18n="sleep.m10">Dans 10 minutes</option>
+        <option value="15" data-i18n="sleep.m15">Dans 15 minutes</option>
+        <option value="30" data-i18n="sleep.m30">Dans 30 minutes</option>
+        <option value="45" data-i18n="sleep.m45">Dans 45 minutes</option>
+        <option value="60" data-i18n="sleep.m60">Dans 1 heure</option>
+        <option value="90" data-i18n="sleep.m90">Dans 1 heure 30</option>
+        <option value="120" data-i18n="sleep.m120">Dans 2 heures</option>
+        <option value="custom" data-i18n="sleep.custom">Durée personnalisée</option>
+        <option value="chapter" data-i18n="sleep.chapter">À la fin du chapitre en cours</option>
+      </select>
+      <div id="sleep-custom-row" hidden>
+        <label for="sleep-minutes" data-i18n="sleep.minutes">Durée en minutes</label>
+        <input type="number" id="sleep-minutes" name="minutes" min="1" max="600" step="1">
+      </div>
+      <p class="hint" data-i18n="sleep.hint">La minuterie ne compte que pendant la lecture. Le son baisse doucement pendant les 30 dernières secondes.</p>
+      <div class="dialog-buttons">
+        <button type="submit" value="ok" data-i18n="sleep.ok">Valider</button>
         <button type="submit" value="cancel" data-i18n="settings.cancel" formnovalidate>Annuler</button>
       </div>
     </form>

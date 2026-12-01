@@ -27,7 +27,9 @@ const DEFAULTS = Object.freeze({
   autoRewindSeconds: 10, // recul automatique après une pause de plus de 5 minutes (0 = désactivé)
   normalize: false, // normalisation du volume
   resumeLastBook: true, // rouvrir le dernier livre au démarrage (sans lancer la lecture)
-  lastBookId: null
+  lastBookId: null,
+  sleepMode: 'minutes', // dernier réglage de la minuterie (elle n'est jamais active au démarrage)
+  sleepMinutes: 30
 });
 
 function roundSpeed(value) {
@@ -49,6 +51,8 @@ function sanitize(raw) {
     if (AUTO_REWIND_SECONDS.includes(raw.autoRewindSeconds)) s.autoRewindSeconds = raw.autoRewindSeconds;
     if (typeof raw.normalize === 'boolean') s.normalize = raw.normalize;
     if (typeof raw.resumeLastBook === 'boolean') s.resumeLastBook = raw.resumeLastBook;
+    if (raw.sleepMode === 'minutes' || raw.sleepMode === 'chapter') s.sleepMode = raw.sleepMode;
+    if (Number.isInteger(raw.sleepMinutes) && raw.sleepMinutes >= 1 && raw.sleepMinutes <= 600) s.sleepMinutes = raw.sleepMinutes;
     if (raw.lastBookId === null || (Number.isInteger(raw.lastBookId) && raw.lastBookId > 0)) s.lastBookId = raw.lastBookId;
   }
   return s;

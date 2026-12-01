@@ -157,6 +157,10 @@ fieldset { border: 1px solid var(--border); border-radius: 6px; margin: 1rem 0 0
 fieldset label { display: inline; font-weight: normal; margin: 0 0 0 0.35rem; }
 .dialog-buttons { margin-top: 1rem; }
 
+#bookmark-list { width: 100%; max-width: none; }
+.bookmark-detail { white-space: pre-wrap; color: var(--muted); min-height: 1.5em; }
+input[type="number"] { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 0.4rem 0.5rem; width: 8rem; }
+
 table.shortcuts { border-collapse: collapse; width: 100%; }
 .shortcuts th, .shortcuts td { text-align: left; padding: 0.3rem 0.6rem; border-bottom: 1px solid var(--border); }
 .shortcuts thead th { color: var(--accent); }

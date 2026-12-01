@@ -152,8 +152,27 @@ const MIGRATIONS = [
     ALTER TABLE books ADD COLUMN metadata_read INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE books ADD COLUMN edited INTEGER NOT NULL DEFAULT 0;
     CREATE INDEX IF NOT EXISTS books_isbn ON books (isbn);
+  `),
+  // 4 : signets et notes. position : secondes (livre audio) ou position dans le texte (livre texte).
+  (db) => db.exec(`
+    CREATE TABLE bookmarks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      book_id INTEGER NOT NULL REFERENCES books (id) ON DELETE CASCADE,
+      position REAL NOT NULL,
+      title TEXT NOT NULL DEFAULT '',
+      note TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX bookmarks_book ON bookmarks (book_id, position);
   `)
 ];
+
+const MAX_BOOKMARK_TITLE = 300;
+const MAX_NOTE = 20000;
+
+function bookmarkRow(row) {
+  return { id: row.id, bookId: row.book_id, position: row.position, title: row.title, note: row.note, createdAt: row.created_at };
+}
 
 // Champs de métadonnées modifiables, et leur colonne dans la base.
 const META_COLUMNS = {
@@ -418,6 +437,38 @@ class Library {
     this.writeMetadata(id, meta, info.title);
     this.db.prepare('UPDATE books SET edited = 0 WHERE id = ?').run(id);
     return this.get(id);
+  }
+
+  // --- Signets et notes ---------------------------------------------------------
+  addBookmark(bookId, { position, title = '', note = '' }) {
+    if (!this.get(bookId)) return null;
+    const pos = Math.max(0, Number(position) || 0);
+    const { lastInsertRowid } = this.db.prepare('INSERT INTO bookmarks (book_id, position, title, note, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(bookId, pos, String(title).trim().slice(0, MAX_BOOKMARK_TITLE), String(note).trim().slice(0, MAX_NOTE), this.now());
+    return this.bookmark(Number(lastInsertRowid));
+  }
+
+  bookmark(id) {
+    const row = this.db.prepare('SELECT * FROM bookmarks WHERE id = ?').get(id);
+    return row ? bookmarkRow(row) : null;
+  }
+
+  // Dans l'ordre du livre.
+  bookmarks(bookId) {
+    return this.db.prepare('SELECT * FROM bookmarks WHERE book_id = ? ORDER BY position, id').all(bookId).map(bookmarkRow);
+  }
+
+  updateBookmark(id, { title, note }) {
+    const current = this.bookmark(id);
+    if (!current) return null;
+    const newTitle = typeof title === 'string' ? title.trim().slice(0, MAX_BOOKMARK_TITLE) : current.title;
+    const newNote = typeof note === 'string' ? note.trim().slice(0, MAX_NOTE) : current.note;
+    this.db.prepare('UPDATE bookmarks SET title = ?, note = ? WHERE id = ?').run(newTitle || current.title, newNote, id);
+    return this.bookmark(id);
+  }
+
+  deleteBookmark(id) {
+    return this.db.prepare('DELETE FROM bookmarks WHERE id = ?').run(id).changes > 0;
   }
 
   // Livres importés avant la lecture des métadonnées (étapes 2 et 3) : à compléter.
