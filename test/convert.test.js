@@ -30,7 +30,8 @@ test('métadonnées FFmpeg : étiquettes, chapitres en millisecondes, caractère
 });
 
 test('liste de fichiers pour FFmpeg : apostrophes échappées', () => {
-  assert.equal(convert.concatList(['/livres/l\'été.mp3']), "file '/livres/l'\\''été.mp3'\n");
+  const file = path.resolve('/livres/l\'été.mp3');
+  assert.equal(convert.concatList([file]), `file '${file.replace("'", "'\\''")}'\n`);
 });
 
 test('chapitres à partir des durées', () => {
