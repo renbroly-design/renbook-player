@@ -94,6 +94,7 @@ function buildTemplate(t, actions, current) {
         sep,
         cmd('menu.view.textEnlarge', 'text-enlarge'),
         cmd('menu.view.textFullscreen', 'text-fullscreen', 'F11'),
+        cmd('menu.view.followSpeech', 'follow-speech'),
         sep,
         // Zoom : celui du texte quand un livre texte est ouvert, sinon celui de toute l'interface.
         cmd('menu.view.zoomIn', 'zoom-in', 'CmdOrCtrl+Plus'),
@@ -104,7 +105,8 @@ function buildTemplate(t, actions, current) {
     {
       label: t('menu.settings'),
       submenu: [
-        cmd('menu.settings.open', 'open-settings', 'CmdOrCtrl+,')
+        cmd('menu.settings.open', 'open-settings', 'CmdOrCtrl+,'),
+        cmd('menu.settings.voices', 'voices')
       ]
     },
     {

@@ -4,6 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { SUPPORTED_LANGUAGES } = require('./i18n');
+const { VOICES } = require('./tts');
 
 const THEMES = ['system', 'light', 'dark'];
 const JUMP_SECONDS = [10, 15, 30, 60];
@@ -30,7 +31,8 @@ const DEFAULTS = Object.freeze({
   lastBookId: null,
   sleepMode: 'minutes', // dernier réglage de la minuterie (elle n'est jamais active au démarrage)
   sleepMinutes: 30,
-  textZoom: 100 // taille du texte des livres texte, en pourcentage
+  textZoom: 100, // taille du texte des livres texte, en pourcentage
+  ttsVoice: null // voix de lecture choisie (identifiant du catalogue), null = pas encore choisie
 });
 
 function roundSpeed(value) {
@@ -52,6 +54,7 @@ function sanitize(raw) {
     if (AUTO_REWIND_SECONDS.includes(raw.autoRewindSeconds)) s.autoRewindSeconds = raw.autoRewindSeconds;
     if (typeof raw.normalize === 'boolean') s.normalize = raw.normalize;
     if (typeof raw.resumeLastBook === 'boolean') s.resumeLastBook = raw.resumeLastBook;
+    if (raw.ttsVoice === null || VOICES.some((v) => v.id === raw.ttsVoice)) s.ttsVoice = raw.ttsVoice;
     if (Number.isInteger(raw.textZoom) && raw.textZoom >= 50 && raw.textZoom <= 400) s.textZoom = raw.textZoom;
     if (raw.sleepMode === 'minutes' || raw.sleepMode === 'chapter') s.sleepMode = raw.sleepMode;
     if (Number.isInteger(raw.sleepMinutes) && raw.sleepMinutes >= 1 && raw.sleepMinutes <= 600) s.sleepMinutes = raw.sleepMinutes;

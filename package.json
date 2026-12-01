@@ -9,7 +9,7 @@
   "author": "Renbroly",
   "scripts": {
     "start": "electron .",
-    "test": "node --test",
+    "test": "node --test test/*.test.js",
     "predist": "node -e \"const fs=require('fs');fs.mkdirSync('build',{recursive:true});fs.copyFileSync('LICENSE.md','build/license.txt')\"",
     "dist": "electron-builder --win nsis --x64 --publish never"
   },

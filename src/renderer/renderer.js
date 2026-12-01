@@ -246,7 +246,10 @@
   async function seekTo(position, { focus = true } = {}) {
     if (!player.timeline) return;
     if (isText()) {
-      focusBlock(Math.round(position), { focus });
+      // Pendant la lecture à voix haute, le focus ne bouge pas (NVDA et la voix parleraient ensemble).
+      focusBlock(Math.round(position), { focus: focus && !speech.playing });
+      speech.resumable = false;
+      if (speech.playing) startSpeaking(textView.position);
       return;
     }
     const wasPlaying = !audio.paused;
@@ -360,7 +363,9 @@
   }
 
   function renderPlayButton() {
-    $('play-button').textContent = audio.paused ? t('player.play') : t('player.pause');
+    // Livre texte : l'état vient de la lecture à voix haute (stable entre deux morceaux de texte).
+    const playing = isText() ? speech.playing : !audio.paused;
+    $('play-button').textContent = playing ? t('player.pause') : t('player.play');
   }
 
   async function savePlayback({ finished = false } = {}) {
@@ -385,6 +390,7 @@
 
     if (currentBook && !audio.paused) audio.pause();
     await savePlayback();
+    stopSpeaking();
     closeTextView();
     currentBook = result.book;
     renderJumpButtons();
@@ -439,6 +445,11 @@
 
   async function pause() {
     audio.pause();
+    if (isText()) {
+      speech.playing = false;
+      speech.resumable = true;
+      renderPlayButton();
+    }
     player.pausedAt = Date.now();
     await savePlayback();
     refreshLibrary(); // progression à jour dans la liste
@@ -446,7 +457,10 @@
 
   function togglePlay() {
     if (!currentBook) return announce(t('announce.noBook'));
-    if (isText()) return announce(t('announce.comingInStep', { step: 7 })); // lecture à voix haute : étape 7
+    if (isText()) {
+      if (speech.playing) return pause();
+      return resumeOrStartSpeaking();
+    }
     if (audio.paused) play_();
     else pause();
   }
@@ -507,6 +521,7 @@
   }
 
   async function onEnded() {
+    if (isText()) return onSpeechEnded();
     if (player.fileIndex < player.files.length - 1) {
       await loadFile(player.fileIndex + 1, 0);
       await audio.play();
@@ -519,7 +534,7 @@
   }
 
   function onTimeUpdate() {
-    if (!player.timeline || player.seeking) return;
+    if (!player.timeline || player.seeking || isText()) return;
     renderPosition();
     // Changement de chapitre pendant l'écoute : annoncé une fois.
     const index = T.chapterAt(absolutePosition(), player.timeline);
@@ -569,6 +584,8 @@
       if (target === null) return;
       event.preventDefault();
       focusBlock(Math.max(0, Math.min(textView.blocks.length - 1, target)), { focus: false });
+      speech.resumable = false;
+      if (speech.playing) startSpeaking(textView.position);
       const slider = $('position-slider');
       slider.value = String(textView.position);
       slider.setAttribute('aria-valuetext', textSliderValue(textView.position));
@@ -640,6 +657,14 @@
   // Défilement (souris, ou NVDA qui fait défiler en lisant) : le premier paragraphe visible
   // devient la position de lecture.
   function onTextScroll() {
+    if (speech.playing) {
+      // Défilement par l'utilisateur pendant la lecture : le suivi s'arrête jusqu'à ce qu'il le redemande.
+      if (Date.now() > speech.programmaticScrollUntil && speech.follow) {
+        speech.follow = false;
+        $('speech-follow').hidden = false;
+      }
+      return;
+    }
     clearTimeout(textView.observerTimer);
     textView.observerTimer = setTimeout(() => {
       const region = $('region-text');
@@ -691,7 +716,8 @@
     }
     if (currentBook && !audio.paused) audio.pause();
     await savePlayback();
-    // Plus de son en cours : un livre texte se lit à l'écran (et à voix haute à l'étape 7).
+    // Plus de son en cours : nouveau livre texte, lecture à voix haute remise à zéro.
+    stopSpeaking();
     audio.removeAttribute('src');
     player.files = [];
     player.fileIndex = -1;
@@ -786,6 +812,330 @@
       if (doc) await (typeof doc.destroy === 'function' ? doc.destroy() : doc.loadingTask.destroy());
       if (dialog.open) dialog.close();
     }
+  }
+
+  // --- Lecture à voix haute des livres texte (Piper) -------------------------
+  const S = window.RenbookSpeech;
+  const speech = {
+    playing: false, resumable: false, block: 0, part: 0, generation: 0,
+    parts: new Map(), requests: new Map(), follow: true, programmaticScrollUntil: 0, current: null
+  };
+
+  function speechParts(block) {
+    if (!speech.parts.has(block)) speech.parts.set(block, S.splitForSpeech(textView.blocks[block].t));
+    return speech.parts.get(block);
+  }
+
+  function nextSpeechItem(block, part) {
+    if (part + 1 < speechParts(block).length) return { block, part: part + 1 };
+    for (let b = block + 1; b < textView.blocks.length; b++) {
+      if (speechParts(b).length) return { block: b, part: 0 };
+    }
+    return null;
+  }
+
+  function requestSpeech(item) {
+    const key = `${item.block}:${item.part}`;
+    if (!speech.requests.has(key)) speech.requests.set(key, api.ttsSpeak(speechParts(item.block)[item.part], settings.ttsVoice));
+    return speech.requests.get(key);
+  }
+
+  // Les deux morceaux suivants sont préparés pendant la lecture : pas de silence entre eux.
+  function prefetchSpeech(item) {
+    let next = item;
+    for (let n = 0; n < 2; n++) {
+      next = next && nextSpeechItem(next.block, next.part);
+      if (next) requestSpeech(next);
+    }
+  }
+
+  function highlightSpoken(block) {
+    if (speech.current) speech.current.classList.remove('spoken');
+    speech.current = textView.nodes[block] || null;
+    if (speech.current) speech.current.classList.add('spoken');
+  }
+
+  function scrollToSpoken() {
+    if (!speech.current) return;
+    speech.programmaticScrollUntil = Date.now() + 600;
+    speech.current.scrollIntoView({ block: 'center' });
+  }
+
+  async function speakItem(item, generation) {
+    if (generation !== speech.generation) return;
+    speech.block = item.block;
+    speech.part = item.part;
+    if (item.part === 0 || speech.current !== textView.nodes[item.block]) {
+      highlightSpoken(item.block);
+      if (speech.follow) scrollToSpoken();
+      setTextPosition(item.block);
+    }
+    prefetchSpeech(item);
+    const result = await requestSpeech(item);
+    speech.requests.delete(`${item.block}:${item.part}`);
+    if (generation !== speech.generation) return;
+    if (result.status !== 'ok') {
+      stopSpeaking();
+      if (result.status === 'voice' || result.status === 'engine') {
+        announce(t('tts.setupNeeded'));
+        openVoicesDialog();
+      } else {
+        announce(t('tts.error'));
+      }
+      return;
+    }
+    audio.src = result.url;
+    try {
+      await once(audio, 'loadedmetadata');
+      if (generation !== speech.generation) return;
+      applySpeed();
+      await audio.play();
+    } catch {
+      if (generation === speech.generation) { stopSpeaking(); announce(t('tts.error')); }
+    }
+  }
+
+  async function onSpeechEnded() {
+    if (!speech.playing) return;
+    const next = nextSpeechItem(speech.block, speech.part);
+    if (next && sleep.active && sleep.mode === 'chapter' && next.block >= sleep.chapterEnd) {
+      // Minuterie « fin du chapitre » : on s'arrête avant le chapitre suivant.
+      setTextPosition(next.block);
+      await pause();
+      stopSleepTimer();
+      announce(t('sleep.stopped'));
+      return;
+    }
+    if (!next) {
+      stopSpeaking();
+      await savePlayback({ finished: true });
+      announce(t('player.bookFinished', { title: currentBook.title }));
+      refreshLibrary(currentBook.id);
+      return;
+    }
+    speakItem(next, speech.generation);
+  }
+
+  // Vérifie que le moteur et une voix sont installés ; sinon, ouvre le choix de la voix.
+  async function ensureVoiceReady() {
+    const status = await api.ttsStatus();
+    if (!status.available) {
+      announce(t('tts.unavailable'));
+      return false;
+    }
+    const chosen = status.voices.find((v) => v.id === status.voice);
+    if (!status.engineInstalled || !chosen || !chosen.installed) {
+      announce(t('tts.setupNeeded'));
+      openVoicesDialog();
+      return false;
+    }
+    return true;
+  }
+
+  async function startSpeaking(fromBlock) {
+    if (!isText()) return;
+    if (!(await ensureVoiceReady())) return;
+    const graph = ensureGraph();
+    if (graph.ctx.state === 'suspended') await graph.ctx.resume();
+    speech.generation++;
+    speech.requests.clear();
+    speech.playing = true;
+    speech.resumable = false;
+    speech.follow = true;
+    $('speech-follow').hidden = true;
+    player.pausedAt = null;
+    renderPlayButton();
+    let start = Math.max(0, Math.min(textView.blocks.length - 1, fromBlock));
+    while (start < textView.blocks.length - 1 && !speechParts(start).length) start++;
+    speakItem({ block: start, part: 0 }, speech.generation);
+  }
+
+  async function resumeOrStartSpeaking() {
+    // Reprise au même endroit après une pause courte ; sinon, depuis le début du paragraphe en cours.
+    if (speech.resumable && audio.src && speech.block === textView.position
+      && Date.now() - (player.pausedAt || 0) < 5 * 60 * 1000) {
+      if (!(await ensureVoiceReady())) return;
+      speech.playing = true;
+      player.pausedAt = null;
+      renderPlayButton();
+      try { await audio.play(); } catch { startSpeaking(textView.position); }
+      return;
+    }
+    startSpeaking(textView.position);
+  }
+
+  function stopSpeaking() {
+    speech.generation++;
+    speech.requests.clear();
+    speech.parts.clear();
+    if (speech.playing) audio.pause();
+    speech.playing = false;
+    speech.resumable = false;
+    $('speech-follow').hidden = true;
+    highlightSpoken(-1);
+    renderPlayButton();
+  }
+
+  // --- Voix de lecture : choix, extraits, téléchargements --------------------
+  const previewAudio = new Audio();
+  let voices = { voices: [], engineInstalled: false, available: false, voice: null };
+  let voiceBusy = false;
+
+  function formatMegabytes(bytes) {
+    return new Intl.NumberFormat(language, { style: 'unit', unit: 'megabyte', unitDisplay: 'short', maximumFractionDigits: 0 }).format(bytes / 1e6);
+  }
+
+  function voiceLabel(v) {
+    const parts = [v.label];
+    if (v.gender) parts.push(t(`tts.gender.${v.gender}`));
+    parts.push(t(`tts.quality.${v.quality}`));
+    parts.push(formatMegabytes(v.size));
+    parts.push(t('tts.license', { license: v.license }));
+    if (v.recommended) parts.push(t('tts.recommended'));
+    parts.push(v.installed ? t('tts.installed') : t('tts.notInstalled'));
+    if (v.id === voices.voice) parts.push(t('tts.inUse'));
+    return parts.join(', ');
+  }
+
+  function selectedVoice() {
+    return voices.voices.find((v) => v.id === $('voices-list').value) || null;
+  }
+
+  async function refreshVoices(selectId) {
+    voices = await api.ttsStatus();
+    const list = $('voices-list');
+    const keep = selectId || list.value || voices.voice || (voices.voices.find((v) => v.recommended) || {}).id;
+    list.replaceChildren(...voices.voices.map((v) => {
+      const option = document.createElement('option');
+      option.value = v.id;
+      option.textContent = voiceLabel(v);
+      return option;
+    }));
+    if (keep) list.value = keep;
+    $('engine-status').textContent = !voices.available
+      ? t('tts.unavailable')
+      : (voices.engineInstalled ? t('tts.engineReady') : t('tts.engineMissing', { size: formatMegabytes(voices.engine.size) }));
+    $('engine-install').hidden = !voices.available || voices.engineInstalled;
+    renderVoiceDetail();
+  }
+
+  function renderVoiceDetail() {
+    const v = selectedVoice();
+    $('voice-download').hidden = !v || v.installed;
+    $('voice-use').hidden = !v || !v.installed || v.id === voices.voice;
+    $('voice-remove').hidden = !v || !v.installed;
+  }
+
+  async function openVoicesDialog() {
+    if ($('voices-dialog').open) return;
+    await refreshVoices();
+    $('voice-progress').hidden = true;
+    $('voice-progress-text').textContent = '';
+    $('voices-dialog').showModal();
+    $('voices-list').focus();
+  }
+
+  async function playVoiceSample() {
+    const v = selectedVoice();
+    if (!v) return;
+    previewAudio.pause();
+    announce(t('tts.sampleLoading'));
+    // Voix installée : on l'entend lire une phrase ; sinon, extrait officiel en ligne.
+    const result = v.installed && voices.engineInstalled
+      ? await api.ttsSpeak(t('tts.sampleText', { name: v.label }), v.id)
+      : await api.ttsSample(v.id);
+    if (result.status !== 'ok') return announce(t('tts.sampleError'));
+    previewAudio.src = result.url;
+    previewAudio.volume = Math.min(1, currentVolume() / 100);
+    try { await previewAudio.play(); } catch { announce(t('tts.sampleError')); }
+  }
+
+  let lastProgressStep = -1;
+  function onTtsProgress({ progress }) {
+    const percent = Math.round(progress * 100);
+    $('voice-progress').hidden = false;
+    $('voice-progress').value = percent;
+    $('voice-progress-text').textContent = t('tts.downloading', { percent: formatPercent(progress) });
+    // Annonce tous les 10 %.
+    const step = Math.floor(percent / 10);
+    if (step > lastProgressStep && step < 10) {
+      lastProgressStep = step;
+      if (step > 0) announce(t('tts.downloading', { percent: formatPercent(step / 10) }));
+    }
+  }
+
+  async function runDownload(task, doneMessage) {
+    if (voiceBusy) return announce(t('tts.busy'));
+    voiceBusy = true;
+    lastProgressStep = -1;
+    $('voice-progress').hidden = false;
+    $('voice-progress').value = 0;
+    try {
+      const result = await task();
+      if (result.status !== 'ok') {
+        announce(t(result.status === 'checksum' ? 'tts.checksum' : 'tts.downloadError'));
+        return false;
+      }
+      announce(doneMessage);
+      return true;
+    } finally {
+      voiceBusy = false;
+      $('voice-progress').hidden = true;
+      $('voice-progress-text').textContent = '';
+    }
+  }
+
+  async function installEngine() {
+    const ok = await confirmDialog({
+      title: t('tts.engineTitle'),
+      message: t('tts.engineQuestion', { size: formatMegabytes(voices.engine.size), license: voices.engine.license, bundled: voices.engine.bundled }),
+      confirm: t('tts.download')
+    });
+    if (!ok) return false;
+    const done = await runDownload(() => api.ttsInstallEngine(), t('tts.engineInstalled'));
+    await refreshVoices();
+    $('voices-list').focus();
+    return done;
+  }
+
+  async function downloadVoice(v) {
+    if (!v) return;
+    if (!voices.engineInstalled && voices.available) {
+      // Le moteur d'abord, avec sa propre question (licences).
+      if (!(await installEngine())) return;
+    }
+    const ok = await confirmDialog({
+      title: t('tts.voiceTitle'),
+      message: t('tts.voiceQuestion', { name: v.label, quality: t(`tts.quality.${v.quality}`), size: formatMegabytes(v.size), license: v.license }),
+      confirm: t('tts.download')
+    });
+    if (!ok) return $('voices-list').focus();
+    const done = await runDownload(() => api.ttsInstallVoice(v.id), t('tts.voiceInstalled', { name: v.label }));
+    if (done && !voices.voice) await useVoice(v, { quiet: true });
+    await refreshVoices(v.id);
+    $('voices-list').focus();
+  }
+
+  async function useVoice(v, { quiet = false } = {}) {
+    if (!v || !v.installed) return;
+    await saveSettings({ ttsVoice: v.id });
+    await refreshVoices(v.id);
+    if (!quiet) announce(t('tts.voiceChosen', { name: v.label }));
+    // Lecture en cours : elle continue avec la nouvelle voix.
+    if (speech.playing) startSpeaking(speech.block);
+  }
+
+  async function removeVoice() {
+    const v = selectedVoice();
+    if (!v || !v.installed) return;
+    const ok = await confirmDialog({ title: t('tts.removeTitle'), message: t('tts.removeQuestion', { name: v.label }), confirm: t('bookmarks.deleteConfirm') });
+    if (ok) {
+      if (speech.playing && v.id === voices.voice) stopSpeaking();
+      await api.ttsRemoveVoice(v.id);
+      await refreshVoices(v.id);
+      announce(t('tts.removed', { name: v.label }));
+    }
+    $('voices-list').focus();
   }
 
   // --- Zoom, agrandissement, plein écran ------------------------------------
@@ -1019,6 +1369,7 @@
   function sleepRemainingMs() {
     if (sleep.mode === 'chapter') {
       if (!player.timeline) return 0;
+      if (isText()) return Infinity; // livre texte : l'arrêt se fait au passage au chapitre suivant
       return Math.max(0, ((sleep.chapterEnd - absolutePosition()) / currentSpeed()) * 1000);
     }
     return sleep.remainingMs;
@@ -1124,9 +1475,9 @@
   function setupMediaSession() {
     if (!('mediaSession' in navigator)) return;
     const handlers = {
-      play: () => { if (audio.paused) play_(); },
-      pause: () => { if (!audio.paused) pause(); },
-      stop: () => { if (!audio.paused) pause(); },
+      play: () => { if (isText() ? !speech.playing : audio.paused) togglePlay(); },
+      pause: () => { if (isText() ? speech.playing : !audio.paused) pause(); },
+      stop: () => { if (isText() ? speech.playing : !audio.paused) pause(); },
       seekbackward: () => jump(-1),
       seekforward: () => jump(1),
       previoustrack: () => previousChapter(),
@@ -1449,7 +1800,7 @@
       ['metadata.genre', book.genre],
       ['metadata.type', t(KIND_LABEL[book.kind])],
       ['metadata.files', book.source === 'folder' ? tCount('metadata.filesCount', book.fileCount) : ''],
-      ['metadata.duration', book.duration ? spokenDuration(book.duration) : ''],
+      ['metadata.duration', book.kind === 'audio' && book.duration ? spokenDuration(book.duration) : ''],
       ['metadata.size', formatSize(book.size)],
       ['metadata.added', formatDate(book.addedAt)],
       ['metadata.progress', book.finished ? t('library.status.finished') : formatPercent(book.progress)],
@@ -1662,6 +2013,8 @@
     'list-bookmarks': openBookmarks,
     'export-notes': exportNotes,
     'sleep-timer': openSleepDialog,
+    'voices': () => openVoicesDialog(),
+    'follow-speech': () => $('speech-follow').click(),
     'next-region': () => moveRegion(1),
     'previous-region': () => moveRegion(-1),
     'open-settings': openSettings,
@@ -1758,9 +2111,36 @@
     $('sleep-choice').addEventListener('change', updateSleepForm);
     $('sleep-dialog').addEventListener('close', onSleepDialogClosed);
     $('text-content').addEventListener('focusin', (event) => {
+      if (speech.playing) return; // c'est la voix qui donne la position pendant la lecture
       const block = event.target.closest('[data-i]');
       if (block) setTextPosition(Number(block.dataset.i));
     });
+    // Entrée (ou double-clic) sur un paragraphe : lire à voix haute à partir de lui.
+    $('text-content').addEventListener('keydown', (event) => {
+      const block = event.target.closest('[data-i]');
+      if (event.key === 'Enter' && block && !event.ctrlKey && !event.altKey) {
+        event.preventDefault();
+        startSpeaking(Number(block.dataset.i));
+      }
+    });
+    $('text-content').addEventListener('dblclick', (event) => {
+      const block = event.target.closest('[data-i]');
+      if (block) startSpeaking(Number(block.dataset.i));
+    });
+    $('speech-follow').addEventListener('click', () => {
+      speech.follow = true;
+      $('speech-follow').hidden = true;
+      scrollToSpoken();
+      announce(t('tts.followOn'));
+    });
+    $('voices-list').addEventListener('change', renderVoiceDetail);
+    $('voice-sample').addEventListener('click', playVoiceSample);
+    $('voice-download').addEventListener('click', () => downloadVoice(selectedVoice()));
+    $('voice-use').addEventListener('click', () => useVoice(selectedVoice()));
+    $('voice-remove').addEventListener('click', removeVoice);
+    $('engine-install').addEventListener('click', installEngine);
+    $('voices-dialog').addEventListener('close', () => { previewAudio.pause(); });
+    api.onTtsProgress(onTtsProgress);
     $('region-text').addEventListener('scroll', onTextScroll, { passive: true });
     $('ocr-cancel').addEventListener('click', () => { ocrCancelled = true; $('ocr-progress-text').textContent = t('ocr.cancelling'); });
     $('ocr-dialog').addEventListener('cancel', (event) => { event.preventDefault(); ocrCancelled = true; });
