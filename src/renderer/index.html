@@ -118,9 +118,10 @@
       <dl id="metadata-list" class="metadata" hidden></dl>
     </aside>
 
-    <!-- Texte du livre : affiché à l'étape 6, pour les livres texte. -->
+    <!-- Texte du livre : affiché quand un livre texte est ouvert. -->
     <section id="region-text" class="region" tabindex="-1" aria-labelledby="text-title" hidden>
       <h2 id="text-title" data-i18n="region.text">Texte du livre</h2>
+      <div id="text-content" class="text-content"></div>
     </section>
   </div>
 
@@ -304,6 +305,16 @@
         <button type="submit" value="cancel" data-i18n="settings.cancel" formnovalidate>Annuler</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- Reconnaissance de texte d'un PDF scanné. -->
+  <dialog id="ocr-dialog" aria-labelledby="ocr-title" aria-describedby="ocr-progress-text">
+    <h2 id="ocr-title" data-i18n="ocr.title">Reconnaissance de texte</h2>
+    <p id="ocr-progress-text"></p>
+    <progress id="ocr-progress" max="100" value="0" aria-labelledby="ocr-title"></progress>
+    <div class="dialog-buttons">
+      <button type="button" id="ocr-cancel" data-i18n="settings.cancel">Annuler</button>
+    </div>
   </dialog>
 
   <!-- Raccourcis clavier. -->

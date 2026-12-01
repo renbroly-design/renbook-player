@@ -52,6 +52,18 @@ jobs:
       - name: Fabriquer l'installateur
         run: npm run dist
 
+      - name: Vérifier le contenu de l'application
+        shell: pwsh
+        run: |
+          $list = npx --yes @electron/asar list release/win-unpacked/resources/app.asar
+          foreach ($needed in 'pdf.worker.min.mjs', 'pdf.min.mjs', 'standard_fonts', 'timeline.js', 'renbook-logo-1024.png') {
+            if (-not ($list | Select-String -SimpleMatch $needed)) { throw "Absent de l'application : $needed" }
+          }
+          foreach ($needed in 'ffmpeg.exe', 'ffprobe.exe') {
+            if (-not (Test-Path "release/win-unpacked/resources/ffmpeg/$needed")) { throw "Absent de l'application : $needed" }
+          }
+          Write-Host "Contenu vérifié."
+
       - name: Mettre l'installateur à disposition
         uses: actions/upload-artifact@v4
         with:

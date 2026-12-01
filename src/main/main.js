@@ -12,11 +12,14 @@ const { buildTemplate } = require('./menu');
 const { Library, AUDIO_EXTENSIONS, TEXT_EXTENSIONS } = require('./library');
 const media = require('./media');
 const metadata = require('./metadata');
+const textbook = require('./textbook');
+const { OcrEngine } = require('./ocr');
 
 let mainWindow = null;
 let settings = null;
 let library = null;
 let closeConfirmed = false;
+let ocrEngine = null;
 
 // Fichiers audio que l'interface a le droit de lire : seulement ceux du livre ouvert, par jeton.
 const mediaTokens = new Map();
@@ -59,7 +62,6 @@ function changeZoom(delta) {
   const zoom = delta === 0 ? 0 : settings.get().zoom + delta;
   settings.update({ zoom });
   applyZoom();
-  send('app:command', 'zoom-changed');
 }
 
 // Enregistre des paramètres et répercute leurs effets (thème, langue, menus).
@@ -274,6 +276,33 @@ async function completeMetadata() {
   }
 }
 
+function textCacheDir() {
+  return path.join(app.getPath('userData'), 'cache', 'text');
+}
+
+// Ouvre un livre texte : texte découpé en blocs et chapitres (analysé une fois, puis en cache).
+async function openTextBook(id) {
+  const book = library.get(Number(id));
+  if (!book) return { status: 'not-found' };
+  if (book.missing) return { status: 'missing', book };
+  if (book.kind !== 'text') return { status: 'audio', book };
+  let text;
+  try {
+    text = await textbook.load(book.path, book.fingerprint, textCacheDir(), { title: book.title });
+  } catch (error) {
+    return { status: textbook.errorCode(error), book: publicBook(book) };
+  }
+  if (text.needsOcr) return { status: 'needs-ocr', book: publicBook(book), pages: text.pages, ocrAvailable: OcrEngine.available() };
+  return finishTextOpen(book, text);
+}
+
+function finishTextOpen(book, text) {
+  if (!text.blocks.length) return { status: 'empty', book: publicBook(book) };
+  library.setTextLength(book.id, text.blocks.length);
+  settings.update({ lastBookId: book.id });
+  return { status: 'ok', book: publicBook(library.get(book.id)), blocks: text.blocks, chapters: text.chapters };
+}
+
 function registerIpc() {
   ipcMain.handle('app:get-state', () => interfaceState());
   ipcMain.handle('settings:update', (_event, changes) => updateSettings(changes));
@@ -295,6 +324,34 @@ function registerIpc() {
     return library.remove(Number(id));
   });
   ipcMain.handle('player:open', (_event, id) => openBook(id));
+  ipcMain.handle('text:open', (_event, id) => openTextBook(id));
+  // OCR : l'interface dessine chaque page du PDF (pdf.js), le système la reconnaît.
+  ipcMain.handle('ocr:pdf-data', async (_event, id) => {
+    const book = library.get(Number(id));
+    if (!book || book.missing || path.extname(book.path).toLowerCase() !== '.pdf') return null;
+    return fs.promises.readFile(book.path);
+  });
+  ipcMain.handle('ocr:page', async (_event, png) => {
+    if (!OcrEngine.available()) return { status: 'unavailable' };
+    ocrEngine ||= new OcrEngine(path.join(app.getPath('temp'), 'renbook-ocr'));
+    try {
+      return { status: 'ok', lines: await ocrEngine.recognize(Buffer.from(png)) };
+    } catch (error) {
+      return { status: error.message === 'ocr-no-language' ? 'no-language' : 'error' };
+    }
+  });
+  ipcMain.handle('ocr:finish', async (_event, id, pages) => {
+    const book = library.get(Number(id));
+    if (!book || !Array.isArray(pages)) return { status: 'error' };
+    const text = textbook.fromOcrPages(pages.map((p) => (Array.isArray(p) ? p.map(String) : [])), book.title);
+    await textbook.writeCache(textCacheDir(), book.fingerprint, text);
+    return finishTextOpen(book, text);
+  });
+  ipcMain.handle('window:fullscreen', (_event, on) => {
+    if (mainWindow) mainWindow.setFullScreen(Boolean(on));
+    return Boolean(mainWindow && mainWindow.isFullScreen());
+  });
+  ipcMain.handle('window:zoom', (_event, delta) => { changeZoom(Number(delta) || 0); return settings.get().zoom; });
   ipcMain.handle('bookmarks:list', (_event, bookId) => library.bookmarks(Number(bookId)));
   ipcMain.handle('bookmarks:add', (_event, bookId, data) => library.addBookmark(Number(bookId), data || {}));
   ipcMain.handle('bookmarks:update', (_event, id, data) => library.updateBookmark(Number(id), data || {}));
@@ -358,6 +415,7 @@ function createWindow() {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
     }, 2000);
   });
+  mainWindow.on('leave-full-screen', () => send('app:command', 'left-fullscreen'));
   mainWindow.on('closed', () => { mainWindow = null; });
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 }
@@ -390,5 +448,8 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on('window-all-closed', () => app.quit());
-  app.on('will-quit', () => { if (library) library.close(); });
+  app.on('will-quit', () => {
+    if (ocrEngine) ocrEngine.stop();
+    if (library) library.close();
+  });
 }
