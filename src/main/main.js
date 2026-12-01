@@ -3,15 +3,31 @@
 // Processus principal de Renbook Player : fenêtre, menus natifs, paramètres.
 const fs = require('node:fs');
 const path = require('node:path');
-const { app, BrowserWindow, Menu, ipcMain, nativeTheme, dialog, session } = require('electron');
+const { Readable } = require('node:stream');
+const crypto = require('node:crypto');
+const { app, BrowserWindow, Menu, ipcMain, nativeTheme, dialog, session, protocol } = require('electron');
 const { loadStrings, translate, languageFromLocale } = require('./i18n');
 const { SettingsStore, adoptInstallerLanguage } = require('./settings');
 const { buildTemplate } = require('./menu');
 const { Library, AUDIO_EXTENSIONS, TEXT_EXTENSIONS } = require('./library');
+const media = require('./media');
 
 let mainWindow = null;
 let settings = null;
 let library = null;
+let closeConfirmed = false;
+
+// Fichiers audio que l'interface a le droit de lire : seulement ceux du livre ouvert, par jeton.
+const mediaTokens = new Map();
+const MEDIA_SCHEME = 'renbook-media';
+
+protocol.registerSchemesAsPrivileged([{
+  scheme: MEDIA_SCHEME,
+  privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true }
+}]);
+
+// Le lecteur se lance sans attendre un clic (reprise, touches multimédia).
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 function currentLanguage() {
   return settings.get().language || languageFromLocale(app.getLocale());
@@ -140,6 +156,68 @@ async function chooseAndRelocate(id) {
   return library.relocate(book.id, result.filePaths[0]);
 }
 
+// Sert un fichier audio par morceaux (en-tête Range), pour pouvoir avancer et reculer dans le fichier.
+async function serveMedia(request) {
+  const url = new URL(request.url);
+  const file = mediaTokens.get(url.pathname.replace(/^\//, ''));
+  if (!file) return new Response(null, { status: 404 });
+  let size;
+  try { ({ size } = await fs.promises.stat(file)); } catch { return new Response(null, { status: 404 }); }
+  const headers = {
+    'Content-Type': media.mimeType(file),
+    'Accept-Ranges': 'bytes',
+    'Access-Control-Allow-Origin': '*',
+    'Cache-Control': 'no-store'
+  };
+  const range = /bytes=(\d*)-(\d*)/.exec(request.headers.get('range') || '');
+  if (!range) {
+    return new Response(Readable.toWeb(fs.createReadStream(file)), { status: 200, headers: { ...headers, 'Content-Length': String(size) } });
+  }
+  let start = range[1] === '' ? Math.max(0, size - Number(range[2])) : Number(range[1]);
+  let end = range[1] !== '' && range[2] !== '' ? Number(range[2]) : size - 1;
+  end = Math.min(end, size - 1);
+  if (start > end || start >= size) {
+    return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${size}` } });
+  }
+  return new Response(Readable.toWeb(fs.createReadStream(file, { start, end })), {
+    status: 206,
+    headers: { ...headers, 'Content-Length': String(end - start + 1), 'Content-Range': `bytes ${start}-${end}/${size}` }
+  });
+}
+
+// Ouvre un livre audio : analyse (une seule fois), conversion éventuelle, adresses de lecture.
+async function openBook(id) {
+  const book = library.get(Number(id));
+  if (!book) return { status: 'not-found' };
+  if (book.missing) return { status: 'missing', book };
+  if (book.kind !== 'audio') return { status: 'text', book };
+  let prepared;
+  try {
+    prepared = await library.prepareForPlayback(book.id, media.probe);
+  } catch {
+    return { status: 'error', book };
+  }
+  if (!prepared.files.length || !(prepared.book.duration > 0)) return { status: 'error', book };
+  mediaTokens.clear();
+  const cacheDir = path.join(app.getPath('userData'), 'cache', 'audio');
+  const files = [];
+  for (const [index, file] of prepared.files.entries()) {
+    let playable;
+    try {
+      playable = await media.playableFile(file.path, cacheDir, file.duration, (progress) => {
+        send('player:converting', { index, count: prepared.files.length, progress });
+      });
+    } catch {
+      return { status: 'error', book };
+    }
+    const token = crypto.randomUUID();
+    mediaTokens.set(token, playable);
+    files.push({ url: `${MEDIA_SCHEME}://media/${token}`, duration: file.duration, title: file.title, chapters: file.chapters });
+  }
+  settings.update({ lastBookId: book.id });
+  return { status: 'ok', book: prepared.book, files };
+}
+
 function registerIpc() {
   ipcMain.handle('app:get-state', () => interfaceState());
   ipcMain.handle('settings:update', (_event, changes) => updateSettings(changes));
@@ -151,7 +229,20 @@ function registerIpc() {
     const list = Array.isArray(paths) ? paths.filter((p) => typeof p === 'string' && path.isAbsolute(p)) : [];
     return list.length ? library.importPaths(list) : null;
   });
-  ipcMain.handle('library:remove', (_event, id) => library.remove(Number(id)));
+  ipcMain.handle('library:remove', (_event, id) => {
+    if (settings.get().lastBookId === Number(id)) settings.update({ lastBookId: null });
+    return library.remove(Number(id));
+  });
+  ipcMain.handle('player:open', (_event, id) => openBook(id));
+  ipcMain.handle('player:save', (_event, state) => {
+    if (!state || !Number.isInteger(state.id)) return false;
+    return library.savePlayback(state.id, state);
+  });
+  // Fermeture : l'interface enregistre la position, puis confirme.
+  ipcMain.on('app:ready-to-close', () => {
+    closeConfirmed = true;
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
+  });
   ipcMain.handle('library:relocate', (_event, id) => chooseAndRelocate(id));
   ipcMain.handle('legal:get', () => ({
     license: readLegalFile('LICENSE.md'),
@@ -190,6 +281,16 @@ function createWindow() {
     applyZoom();
     mainWindow.show();
   });
+  mainWindow.on('close', (event) => {
+    if (closeConfirmed) return;
+    event.preventDefault();
+    send('app:before-close');
+    // Si l'interface ne répond pas, on ferme quand même.
+    setTimeout(() => {
+      closeConfirmed = true;
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.close();
+    }, 2000);
+  });
   mainWindow.on('closed', () => { mainWindow = null; });
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 }
@@ -213,6 +314,7 @@ if (!app.requestSingleInstanceLock()) {
     library = new Library(path.join(app.getPath('userData'), 'renbook.db'));
     nativeTheme.themeSource = settings.get().theme;
     hardenSession();
+    protocol.handle(MEDIA_SCHEME, serveMedia);
     registerIpc();
     buildMenu();
     createWindow();

@@ -20,6 +20,11 @@ contextBridge.exposeInMainWorld('renbook', {
   importDropped: (files) => ipcRenderer.invoke('library:import-paths', Array.from(files, (f) => webUtils.getPathForFile(f))),
   removeBook: (id) => ipcRenderer.invoke('library:remove', id),
   relocateBook: (id) => ipcRenderer.invoke('library:relocate', id),
+  openBook: (id) => ipcRenderer.invoke('player:open', id),
+  savePlayback: (state) => ipcRenderer.invoke('player:save', state),
+  onConverting: (callback) => subscribe('player:converting', callback),
+  onBeforeClose: (callback) => subscribe('app:before-close', callback),
+  readyToClose: () => ipcRenderer.send('app:ready-to-close'),
   onCommand: (callback) => subscribe('app:command', callback),
   onState: (callback) => subscribe('app:state', callback)
 });

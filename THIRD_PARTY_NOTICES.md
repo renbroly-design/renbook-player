@@ -8,6 +8,7 @@ Renbook Player is licensed under PolyForm Strict 1.0.0 (see `LICENSE.md`). The c
 | --- | --- | --- | --- |
 | Electron | 45.5.0 | MIT | https://github.com/electron/electron |
 | SQLite (inclus dans Electron, module node:sqlite) | 3.x | Domaine public | https://sqlite.org/copyright.html |
+| FFmpeg et FFprobe (version LGPL, programmes séparés appelés par Renbook Player) | 7.x ou plus récent | LGPL 2.1 ou ultérieure | https://ffmpeg.org — compilation : https://github.com/BtbN/FFmpeg-Builds |
 | NSIS (installateur, via electron-builder) | 3.x | zlib/libpng | https://nsis.sourceforge.io |
 
 Electron inclut Chromium et d'autres composants ; leurs licences sont fournies avec Electron (fichier `LICENSES.chromium.html`).
@@ -24,3 +25,9 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## FFmpeg — LGPL
+
+Renbook Player utilise les programmes FFmpeg et FFprobe, compilés sans aucune option GPL, livrés dans le dossier `ffmpeg` de l'installation avec leur licence (`LICENSE.txt`) et leur version (`VERSION.txt`). Ils sont appelés comme programmes séparés et ne sont pas modifiés. Le code source de FFmpeg est disponible sur https://ffmpeg.org/download.html et les instructions de compilation sur https://github.com/BtbN/FFmpeg-Builds. FFmpeg est une marque de Fabrice Bellard.
+
+Renbook Player uses the FFmpeg and FFprobe programs, built without any GPL option, shipped in the `ffmpeg` folder of the installation with their license (`LICENSE.txt`) and version (`VERSION.txt`). They are run as separate programs and are not modified. FFmpeg source code: https://ffmpeg.org/download.html — build scripts: https://github.com/BtbN/FFmpeg-Builds.

@@ -101,6 +101,9 @@
     renderVolume();
     renderSpeed();
     renderLibrary();
+    renderChapters();
+    renderPosition(true);
+    renderPlayButton();
   }
 
   function applyState(state) {
@@ -118,7 +121,7 @@
   }
 
   function renderVolume() {
-    const value = settings.volume ?? 100;
+    const value = currentVolume();
     const slider = $('volume');
     slider.value = String(value);
     slider.setAttribute('aria-valuetext', formatVolume(value));
@@ -126,7 +129,7 @@
   }
 
   function renderSpeed() {
-    const value = settings.speed ?? 1;
+    const value = currentSpeed();
     const slider = $('speed');
     slider.value = String(value);
     slider.setAttribute('aria-valuetext', formatSpeed(value));
@@ -147,26 +150,477 @@
     return state;
   }
 
+  // --- Lecteur audio ---------------------------------------------------------
+  const T = window.RenbookTimeline;
+  const SAVE_EVERY_MS = 10 * 1000;
+  const audio = new Audio();
+  audio.crossOrigin = 'anonymous'; // nécessaire pour passer par Web Audio (volume au-delà de 100 %)
+  audio.preload = 'auto';
+  audio.preservesPitch = true; // la voix ne devient pas aiguë quand on accélère
+
+  const player = {
+    timeline: null,
+    files: [],
+    fileIndex: -1,
+    volume: 100,
+    speed: 1,
+    graph: null,
+    pausedAt: null,
+    lastSave: 0,
+    chapterIndex: -1,
+    seeking: false,
+    outputs: null
+  };
+
+  function currentVolume() { return currentBook ? player.volume : (settings.volume ?? 100); }
+  function currentSpeed() { return currentBook ? player.speed : (settings.speed ?? 1); }
+
+  // Chaîne Web Audio : élément audio → (normalisation) → gain (jusqu'à 150 %) → sortie.
+  function ensureGraph() {
+    if (player.graph) return player.graph;
+    const ctx = new AudioContext();
+    const source = ctx.createMediaElementSource(audio);
+    const compressor = ctx.createDynamicsCompressor();
+    compressor.threshold.value = -24;
+    compressor.ratio.value = 4;
+    const gain = ctx.createGain();
+    player.graph = { ctx, source, compressor, gain };
+    connectGraph();
+    applyVolume();
+    return player.graph;
+  }
+
+  function connectGraph() {
+    const g = player.graph;
+    if (!g) return;
+    g.source.disconnect();
+    g.compressor.disconnect();
+    if (settings.normalize) {
+      g.source.connect(g.compressor);
+      g.compressor.connect(g.gain);
+    } else {
+      g.source.connect(g.gain);
+    }
+    g.gain.connect(g.ctx.destination);
+  }
+
+  function applyVolume() {
+    if (player.graph) player.graph.gain.gain.value = currentVolume() / 100;
+  }
+
+  function applySpeed() {
+    audio.defaultPlaybackRate = currentSpeed();
+    audio.playbackRate = currentSpeed();
+  }
+
+  function absolutePosition() {
+    if (!player.timeline || player.fileIndex < 0) return 0;
+    return player.timeline.files[player.fileIndex].start + (audio.currentTime || 0);
+  }
+
+  function once(target, event) {
+    return new Promise((resolve, reject) => {
+      const ok = () => { target.removeEventListener('error', ko); resolve(); };
+      const ko = () => { target.removeEventListener(event, ok); reject(new Error('media')); };
+      target.addEventListener(event, ok, { once: true });
+      target.addEventListener('error', ko, { once: true });
+    });
+  }
+
+  async function loadFile(index, offset) {
+    player.fileIndex = index;
+    audio.src = player.files[index].url;
+    await once(audio, 'loadedmetadata');
+    applySpeed();
+    audio.currentTime = Math.max(0, offset);
+  }
+
+  // Va à une position du livre, en changeant de fichier si besoin, sans couper la lecture.
+  async function seekTo(position) {
+    if (!player.timeline) return;
+    const wasPlaying = !audio.paused;
+    const target = T.clamp(position, player.timeline);
+    const { fileIndex, offset } = T.locate(target, player.timeline);
+    player.seeking = true;
+    try {
+      if (fileIndex !== player.fileIndex) {
+        await loadFile(fileIndex, offset);
+        if (wasPlaying) await audio.play();
+      } else {
+        audio.currentTime = offset;
+      }
+    } finally {
+      player.seeking = false;
+    }
+    player.chapterIndex = T.chapterAt(target, player.timeline);
+    renderPosition(true);
+  }
+
+  function chapterTitle(index) {
+    const chapter = player.timeline.chapters[index];
+    return (chapter && chapter.title) || t('player.chapterNumber', { number: index + 1 });
+  }
+
+  function chapterLabel(index) {
+    return t('player.chapterOf', { number: index + 1, count: player.timeline.chapters.length, title: chapterTitle(index) });
+  }
+
+  // Durée lisible par NVDA : « 1 heure, 5 minutes et 3 secondes ».
+  function spokenDuration(seconds) {
+    const { hours, minutes, seconds: secs } = T.parts(seconds);
+    if (typeof Intl.DurationFormat === 'function') {
+      const value = { hours, minutes, seconds: secs };
+      return new Intl.DurationFormat(language, { style: 'long', secondsDisplay: hours || minutes ? 'auto' : 'always' }).format(value);
+    }
+    return T.clock(seconds);
+  }
+
+  function renderChapters() {
+    const select = $('chapter-select');
+    if (!player.timeline) {
+      const option = document.createElement('option');
+      option.value = '';
+      option.textContent = t('player.noChapter');
+      select.replaceChildren(option);
+      return;
+    }
+    select.replaceChildren(...player.timeline.chapters.map((chapter, index) => {
+      const option = document.createElement('option');
+      option.value = String(index);
+      option.textContent = `${index + 1}. ${chapterTitle(index)} (${T.clock(chapter.end - chapter.start)})`;
+      return option;
+    }));
+    select.value = String(Math.max(0, player.chapterIndex));
+  }
+
+  let lastRenderedSecond = -1;
+  function renderPosition(force = false) {
+    const slider = $('position-slider');
+    if (!player.timeline) {
+      $('now-playing').textContent = t('player.nothing');
+      $('now-chapter').textContent = '';
+      $('position').textContent = t('player.noPosition');
+      slider.hidden = true;
+      $('position-label').hidden = true;
+      return;
+    }
+    const position = absolutePosition();
+    const second = Math.floor(position);
+    if (!force && second === lastRenderedSecond) return;
+    lastRenderedSecond = second;
+    const index = T.chapterAt(position, player.timeline);
+    const chapter = player.timeline.chapters[index];
+    $('now-playing').textContent = currentBook.author ? `${currentBook.title}, ${currentBook.author}` : currentBook.title;
+    $('now-chapter').textContent = chapterLabel(index);
+    $('position').textContent = t('player.positionLine', {
+      inChapter: T.clock(position - chapter.start),
+      chapterLength: T.clock(chapter.end - chapter.start),
+      inBook: T.clock(position),
+      bookLength: T.clock(player.timeline.duration)
+    });
+    slider.hidden = false;
+    $('position-label').hidden = false;
+    slider.max = String(Math.ceil(player.timeline.duration));
+    // Pas de mise à jour pendant que le curseur a le focus : NVDA lirait chaque seconde.
+    if (document.activeElement !== slider || force) {
+      slider.value = String(second);
+      slider.setAttribute('aria-valuetext', t('player.sliderValue', { position: spokenDuration(position), total: spokenDuration(player.timeline.duration) }));
+    }
+    if (document.activeElement !== $('chapter-select') && $('chapter-select').value !== String(index)) {
+      $('chapter-select').value = String(index);
+    }
+    updateMediaSession(index);
+  }
+
+  function renderPlayButton() {
+    $('play-button').textContent = audio.paused ? t('player.play') : t('player.pause');
+  }
+
+  async function savePlayback({ finished = false } = {}) {
+    if (!currentBook || !player.timeline) return;
+    player.lastSave = Date.now();
+    await api.savePlayback({
+      id: currentBook.id,
+      position: finished ? player.timeline.duration : absolutePosition(),
+      volume: player.volume,
+      speed: player.speed,
+      finished
+    });
+  }
+
+  // Ouvre un livre audio de la bibliothèque. play : lancer la lecture tout de suite.
+  async function openAudioBook(id, { play }) {
+    $('player-status').textContent = t('player.opening');
+    const result = await api.openBook(id);
+    $('player-status').textContent = '';
+    if (result.status === 'missing') { announce(t('library.missingAnnounce', { title: result.book.title })); return false; }
+    if (result.status === 'text') { announce(t('announce.comingInStep', { step: 6 })); return false; }
+    if (result.status !== 'ok') { announce(t('player.openError', { title: result.book ? result.book.title : '' })); return false; }
+
+    if (currentBook && !audio.paused) audio.pause();
+    await savePlayback();
+    currentBook = result.book;
+    player.files = result.files;
+    player.timeline = T.build(result.files);
+    player.volume = currentBook.volume ?? settings.volume ?? 100;
+    player.speed = currentBook.speed ?? settings.speed ?? 1;
+    // Livre terminé : on le reprend au début.
+    const start = currentBook.finished ? 0 : T.clamp(currentBook.position, player.timeline);
+    const { fileIndex, offset } = T.locate(start, player.timeline);
+    try {
+      await loadFile(fileIndex, offset);
+    } catch {
+      currentBook = null;
+      player.timeline = null;
+      announce(t('player.openError', { title: result.book.title }));
+      return false;
+    }
+    player.chapterIndex = T.chapterAt(start, player.timeline);
+    player.pausedAt = null;
+    applyVolume();
+    renderVolume();
+    renderSpeed();
+    renderChapters();
+    renderPosition(true);
+    updateBookAvailability();
+    setupMediaSession();
+    const where = { title: currentBook.title, chapter: chapterLabel(player.chapterIndex), time: spokenDuration(start - player.timeline.chapters[player.chapterIndex].start) };
+    if (play) {
+      announce(start > 0 ? t('player.resumePlaying', where) : t('player.startPlaying', where));
+      await play_();
+    } else {
+      announce(t('player.readyToResume', where));
+    }
+    return true;
+  }
+
+  async function play_() {
+    const graph = ensureGraph();
+    if (graph.ctx.state === 'suspended') await graph.ctx.resume();
+    if (player.pausedAt) {
+      // Recul automatique après une longue pause, pour retrouver le fil.
+      const back = T.autoRewind(absolutePosition(), Date.now() - player.pausedAt, { seconds: settings.autoRewindSeconds });
+      if (back !== absolutePosition()) await seekTo(back);
+    }
+    player.pausedAt = null;
+    applySpeed();
+    try { await audio.play(); } catch { announce(t('player.playError')); }
+  }
+
+  async function pause() {
+    audio.pause();
+    player.pausedAt = Date.now();
+    await savePlayback();
+    refreshLibrary(); // progression à jour dans la liste
+  }
+
+  function togglePlay() {
+    if (!currentBook) return announce(t('announce.noBook'));
+    if (audio.paused) play_();
+    else pause();
+  }
+
+  function jump(direction) {
+    if (!currentBook) return announce(t('announce.noBook'));
+    const target = absolutePosition() + direction * (settings.jumpSeconds || 30);
+    if (target <= 0) announce(t('player.atStart'));
+    else if (target >= player.timeline.duration) { announce(t('player.atEnd')); return; }
+    seekTo(target);
+  }
+
+  async function previousChapter() {
+    if (!currentBook) return announce(t('announce.noBook'));
+    const { index, start } = T.previousChapterStart(absolutePosition(), player.timeline);
+    await seekTo(start);
+    announce(chapterLabel(index));
+  }
+
+  async function nextChapter() {
+    if (!currentBook) return announce(t('announce.noBook'));
+    const next = T.nextChapterStart(absolutePosition(), player.timeline);
+    if (!next) return announce(t('player.lastChapter'));
+    await seekTo(next.start);
+    announce(chapterLabel(next.index));
+  }
+
+  function goToChapter() {
+    if (!currentBook) return announce(t('announce.noBook'));
+    $('chapter-select').focus();
+  }
+
+  function announcePosition() {
+    if (!currentBook) return announce(t('announce.noBook'));
+    const position = absolutePosition();
+    const index = T.chapterAt(position, player.timeline);
+    const chapter = player.timeline.chapters[index];
+    announce(t('player.positionAnnounce', {
+      chapter: chapterLabel(index),
+      elapsed: spokenDuration(position - chapter.start),
+      chapterLeft: spokenDuration(chapter.end - position),
+      bookLeft: spokenDuration(player.timeline.duration - position),
+      percent: formatPercent(position / player.timeline.duration)
+    }));
+  }
+
+  async function onEnded() {
+    if (player.fileIndex < player.files.length - 1) {
+      await loadFile(player.fileIndex + 1, 0);
+      await audio.play();
+      return;
+    }
+    await savePlayback({ finished: true });
+    renderPlayButton();
+    announce(t('player.bookFinished', { title: currentBook.title }));
+    refreshLibrary(currentBook.id);
+  }
+
+  function onTimeUpdate() {
+    if (!player.timeline || player.seeking) return;
+    renderPosition();
+    // Changement de chapitre pendant l'écoute : annoncé une fois.
+    const index = T.chapterAt(absolutePosition(), player.timeline);
+    if (index !== player.chapterIndex) {
+      player.chapterIndex = index;
+      if (!audio.paused) announce(chapterLabel(index));
+    }
+    if (!audio.paused && Date.now() - player.lastSave > SAVE_EVERY_MS) savePlayback();
+  }
+
+  // Liste des chapitres : les flèches parcourent la liste sans sauter ; Entrée (ou un choix
+  // à la souris) va au chapitre.
+  let chapterKeyboardBrowse = false;
+  function onChapterKeyDown(event) {
+    chapterKeyboardBrowse = ['ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key) && !event.altKey;
+    if (event.key === 'Enter' && currentBook) {
+      event.preventDefault();
+      goToSelectedChapter();
+    }
+  }
+
+  async function goToSelectedChapter() {
+    const index = Number($('chapter-select').value);
+    const chapter = player.timeline && player.timeline.chapters[index];
+    if (!chapter) return;
+    await seekTo(chapter.start);
+    announce(t('player.wentToChapter', { chapter: chapterLabel(index) }));
+  }
+
+  function onChapterChange() {
+    if (chapterKeyboardBrowse) { chapterKeyboardBrowse = false; return; }
+    if (currentBook) goToSelectedChapter();
+  }
+
+  // Curseur de position : flèches = durée des sauts, Page préc./suiv. = 5 minutes, Début/Fin.
+  function onPositionKeyDown(event) {
+    if (!currentBook) return;
+    const step = settings.jumpSeconds || 30;
+    const moves = { ArrowRight: step, ArrowUp: step, ArrowLeft: -step, ArrowDown: -step, PageUp: 300, PageDown: -300 };
+    let target = null;
+    if (event.key in moves) target = absolutePosition() + moves[event.key];
+    if (event.key === 'Home') target = 0;
+    if (event.key === 'End') target = Math.max(0, player.timeline.duration - 5);
+    if (target === null) return;
+    event.preventDefault();
+    seekTo(target);
+  }
+
+  // --- Touches multimédia et panneau multimédia de Windows -------------------
+  function setupMediaSession() {
+    if (!('mediaSession' in navigator)) return;
+    const handlers = {
+      play: () => { if (audio.paused) play_(); },
+      pause: () => { if (!audio.paused) pause(); },
+      stop: () => { if (!audio.paused) pause(); },
+      seekbackward: () => jump(-1),
+      seekforward: () => jump(1),
+      previoustrack: () => previousChapter(),
+      nexttrack: () => nextChapter()
+    };
+    for (const [action, handler] of Object.entries(handlers)) {
+      try { navigator.mediaSession.setActionHandler(action, handler); } catch { /* action non prise en charge */ }
+    }
+  }
+
+  let mediaSessionChapter = -1;
+  function updateMediaSession(index) {
+    if (!('mediaSession' in navigator) || !currentBook || index === mediaSessionChapter) return;
+    mediaSessionChapter = index;
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: currentBook.title,
+      artist: currentBook.author || '',
+      album: chapterTitle(index),
+      artwork: [{ src: '../../assets/logo/renbook-logo-1024.png', sizes: '1024x1024', type: 'image/png' }]
+    });
+  }
+
+  // --- Casque débranché : pause automatique ----------------------------------
+  async function countOutputs() {
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      return devices.filter((d) => d.kind === 'audiooutput').length;
+    } catch {
+      return null;
+    }
+  }
+
+  async function watchOutputs() {
+    if (!navigator.mediaDevices) return;
+    player.outputs = await countOutputs();
+    navigator.mediaDevices.addEventListener('devicechange', async () => {
+      const count = await countOutputs();
+      if (count !== null && player.outputs !== null && count < player.outputs && !audio.paused) {
+        pause();
+        announce(t('player.outputRemoved'));
+      }
+      player.outputs = count;
+    });
+  }
+
+  function setupPlayer() {
+    audio.addEventListener('play', renderPlayButton);
+    audio.addEventListener('pause', renderPlayButton);
+    audio.addEventListener('ended', onEnded);
+    audio.addEventListener('timeupdate', onTimeUpdate);
+    $('chapter-select').addEventListener('keydown', onChapterKeyDown);
+    $('chapter-select').addEventListener('change', onChapterChange);
+    $('position-slider').addEventListener('keydown', onPositionKeyDown);
+    $('position-slider').addEventListener('change', (e) => { if (currentBook) seekTo(Number(e.target.value)); });
+    api.onConverting(({ index, count, progress }) => {
+      $('player-status').textContent = t('player.converting', { number: index + 1, count, percent: formatPercent(progress) });
+      if (progress === 0) announce(t('player.convertingStart'));
+    });
+    // Fermeture de la fenêtre : la position est enregistrée avant.
+    api.onBeforeClose(async () => {
+      try { await savePlayback(); } finally { api.readyToClose(); }
+    });
+    // Mise en veille, fermeture brutale : sauvegarde au mieux.
+    window.addEventListener('pagehide', () => { savePlayback(); });
+    watchOutputs();
+    renderPlayButton();
+  }
+
   async function setVolume(value, { speak }) {
     const volume = Math.max(0, Math.min(150, Math.round(value / 5) * 5));
-    await saveSettings({ volume });
+    player.volume = volume;
+    await saveSettings({ volume }); // valeur par défaut pour les prochains livres
+    applyVolume();
     renderVolume();
+    if (currentBook) savePlayback();
     if (speak) announce(t('announce.volume', { value: formatVolume(volume) }));
   }
 
   async function setSpeed(value, { speak }) {
     const speed = Math.max(0.5, Math.min(3, Math.round(value * 20) / 20));
+    player.speed = speed;
     await saveSettings({ speed });
+    applySpeed();
     renderSpeed();
+    if (currentBook) savePlayback();
     if (speak) announce(t('announce.speed', { value: formatSpeed(speed) }));
   }
 
   // Le curseur qui a le focus est déjà lu par NVDA quand sa valeur change : pas d'annonce en double.
   const speakUnlessFocused = (id) => ({ speak: document.activeElement !== $(id) });
-
-  function playerCommand() {
-    if (!currentBook) announce(t('announce.noBook'));
-  }
 
   // --- Bibliothèque ----------------------------------------------------------
   const KIND_LABEL = { audio: 'library.kind.audio', text: 'library.kind.text' };
@@ -304,8 +758,11 @@
       announce(t('library.missingAnnounce', { title: book.title }));
       return;
     }
-    // La lecture arrive à l'étape 3 (audio) et à l'étape 6 (texte).
-    announce(t('announce.comingInStep', { step: book.kind === 'audio' ? 3 : 6 }));
+    if (book.kind !== 'audio') {
+      announce(t('announce.comingInStep', { step: 6 })); // lecture des livres texte : étape 6
+      return;
+    }
+    openAudioBook(book.id, { play: true }).then((ok) => { if (ok) $('play-button').focus(); });
   }
 
   function askRemove() {
@@ -362,6 +819,7 @@
       ['metadata.author', book.author],
       ['metadata.type', t(KIND_LABEL[book.kind])],
       ['metadata.files', book.source === 'folder' ? tCount('metadata.filesCount', book.fileCount) : ''],
+      ['metadata.duration', book.duration ? spokenDuration(book.duration) : ''],
       ['metadata.size', formatSize(book.size)],
       ['metadata.added', formatDate(book.addedAt)],
       ['metadata.progress', book.finished ? t('library.status.finished') : formatPercent(book.progress)],
@@ -418,6 +876,9 @@
     form.elements.theme.value = settings.theme;
     form.elements.jumpSeconds.value = String(settings.jumpSeconds);
     form.elements.checkUpdatesAtStartup.checked = settings.checkUpdatesAtStartup;
+    form.elements.autoRewindSeconds.value = String(settings.autoRewindSeconds);
+    form.elements.normalize.checked = settings.normalize;
+    form.elements.resumeLastBook.checked = settings.resumeLastBook;
     $('settings-dialog').showModal();
   }
 
@@ -428,9 +889,13 @@
       language: form.elements.language.value,
       theme: form.elements.theme.value,
       jumpSeconds: Number(form.elements.jumpSeconds.value),
-      checkUpdatesAtStartup: form.elements.checkUpdatesAtStartup.checked
+      checkUpdatesAtStartup: form.elements.checkUpdatesAtStartup.checked,
+      autoRewindSeconds: Number(form.elements.autoRewindSeconds.value),
+      normalize: form.elements.normalize.checked,
+      resumeLastBook: form.elements.resumeLastBook.checked
     });
     applyState(state);
+    connectGraph();
     announce(t('settings.saved'));
   }
 
@@ -479,17 +944,17 @@
 
   // --- Commandes (menus et raccourcis) ---------------------------------------
   const commands = {
-    'play-pause': playerCommand,
-    'rewind': playerCommand,
-    'forward': playerCommand,
-    'previous-chapter': playerCommand,
-    'next-chapter': playerCommand,
-    'go-to-chapter': () => $('chapter-select').focus(),
-    'announce-position': playerCommand,
-    'volume-up': () => setVolume((settings.volume ?? 100) + 5, speakUnlessFocused('volume')),
-    'volume-down': () => setVolume((settings.volume ?? 100) - 5, speakUnlessFocused('volume')),
-    'speed-up': () => setSpeed((settings.speed ?? 1) + 0.05, speakUnlessFocused('speed')),
-    'speed-down': () => setSpeed((settings.speed ?? 1) - 0.05, speakUnlessFocused('speed')),
+    'play-pause': togglePlay,
+    'rewind': () => jump(-1),
+    'forward': () => jump(1),
+    'previous-chapter': previousChapter,
+    'next-chapter': nextChapter,
+    'go-to-chapter': goToChapter,
+    'announce-position': announcePosition,
+    'volume-up': () => setVolume(currentVolume() + 5, speakUnlessFocused('volume')),
+    'volume-down': () => setVolume(currentVolume() - 5, speakUnlessFocused('volume')),
+    'speed-up': () => setSpeed(currentSpeed() + 0.05, speakUnlessFocused('speed')),
+    'speed-down': () => setSpeed(currentSpeed() - 0.05, speakUnlessFocused('speed')),
     'speed-reset': () => setSpeed(1, { speak: true }),
     'import-audio': () => importBooks('audio'),
     'import-audio-folder': () => importBooks('audio-folder'),
@@ -541,6 +1006,7 @@
     $('library-sort').value = settings.librarySort;
     await refreshLibrary();
     setupDragAndDrop();
+    setupPlayer();
 
     api.onCommand(runCommand);
     api.onState(applyState);
@@ -587,6 +1053,10 @@
     if (settings.language === null) {
       $('welcome-form').elements.language.value = language;
       $('welcome-dialog').showModal();
+    } else if (settings.resumeLastBook && settings.lastBookId && books.some((b) => b.id === settings.lastBookId && !b.missing && b.kind === 'audio')) {
+      // Reprise du dernier livre, sans lancer la lecture.
+      if (await openAudioBook(settings.lastBookId, { play: false })) $('play-button').focus();
+      else focusStart();
     } else {
       focusStart();
       announce(t('app.ready'));
