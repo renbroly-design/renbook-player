@@ -336,4 +336,4 @@ async function read(info, { coversDir }) {
   }
 }
 
-module.exports = { read, normalize, plainText, isbnOf, languageOf, seriesNumber, FIELDS };
+module.exports = { read, normalize, plainText, isbnOf, languageOf, seriesNumber, writeCover, FIELDS };
