@@ -33,6 +33,10 @@ test('chaque clé utilisée dans l\'interface existe dans les traductions', () =
   ]);
   const fr = loadStrings('fr');
   for (const key of keys) assert.ok(key in fr, `clé manquante : ${key}`);
+  // Clés au singulier et au pluriel (fonction tCount).
+  for (const [, key] of js.matchAll(/\btCount\('([a-zA-Z0-9.]+)'/g)) {
+    assert.ok(`${key}.one` in fr && `${key}.other` in fr, `formes singulier/pluriel manquantes : ${key}`);
+  }
 });
 
 test('remplacement des variables', () => {

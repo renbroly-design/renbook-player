@@ -9,9 +9,6 @@
 
   // Fonctions prévues dans une étape ultérieure du développement (section « Ordre de construction »).
   const COMING_IN_STEP = {
-    'import-audio': 2,
-    'import-audio-folder': 2,
-    'import-text': 6,
     'convert-mp3': 8,
     'convert-text': 8,
     'backup': 9,
@@ -55,11 +52,19 @@
   let strings = {};
   let language = 'fr';
   let settings = {};
-  let currentBook = null; // arrive à l'étape 2
+  let currentBook = null; // livre en lecture : arrive à l'étape 3
+  let books = []; // livres affichés (après recherche, filtre et tri)
+  let totalBooks = 0;
 
   function t(key, vars = {}) {
     const text = Object.prototype.hasOwnProperty.call(strings, key) ? strings[key] : key;
     return text.replace(/\{(\w+)\}/g, (match, name) => (name in vars ? String(vars[name]) : match));
+  }
+
+  // Singulier ou pluriel selon la langue : clés « .one » et « .other ».
+  function tCount(key, count, vars = {}) {
+    const form = new Intl.PluralRules(language).select(count) === 'one' ? 'one' : 'other';
+    return t(`${key}.${form}`, { count, ...vars });
   }
 
   // --- Annonces NVDA ---------------------------------------------------------
@@ -95,6 +100,7 @@
     renderJumpButtons();
     renderVolume();
     renderSpeed();
+    renderLibrary();
   }
 
   function applyState(state) {
@@ -160,6 +166,232 @@
 
   function playerCommand() {
     if (!currentBook) announce(t('announce.noBook'));
+  }
+
+  // --- Bibliothèque ----------------------------------------------------------
+  const KIND_LABEL = { audio: 'library.kind.audio', text: 'library.kind.text' };
+
+  function formatPercent(value) {
+    return new Intl.NumberFormat(language, { style: 'percent', maximumFractionDigits: 0 }).format(value || 0);
+  }
+
+  function formatSize(bytes) {
+    const fmt = (value, unit) => new Intl.NumberFormat(language, { style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: 1 }).format(value);
+    if (bytes >= 1024 ** 3) return fmt(bytes / 1024 ** 3, 'gigabyte');
+    if (bytes >= 1024 ** 2) return fmt(bytes / 1024 ** 2, 'megabyte');
+    return fmt(Math.max(1, Math.round(bytes / 1024)), 'kilobyte');
+  }
+
+  function formatDate(ms) {
+    return new Intl.DateTimeFormat(language, { dateStyle: 'long' }).format(new Date(ms));
+  }
+
+  // Texte d'un livre dans la liste : tout ce qu'il faut entendre pour le reconnaître.
+  function bookLabel(book) {
+    const parts = [book.title];
+    if (book.author) parts.push(book.author);
+    parts.push(t(KIND_LABEL[book.kind]));
+    if (book.finished) parts.push(t('library.status.finished'));
+    else parts.push(formatPercent(book.progress));
+    if (book.missing) parts.push(t('library.status.missing'));
+    return parts.join(', ');
+  }
+
+  function selectedBook() {
+    const id = Number($('book-list').value);
+    return books.find((b) => b.id === id) || null;
+  }
+
+  function renderLibrary(selectId) {
+    const list = $('book-list');
+    const previous = selectId ?? Number(list.value);
+    list.replaceChildren(...books.map((book) => {
+      const option = document.createElement('option');
+      option.value = String(book.id);
+      option.textContent = bookLabel(book);
+      if (book.missing) option.className = 'missing';
+      return option;
+    }));
+    if (books.length) {
+      const keep = books.some((b) => b.id === previous) ? previous : books[0].id;
+      list.value = String(keep);
+    }
+    const hasBooks = books.length > 0;
+    list.hidden = !hasBooks;
+    $('book-list-label').hidden = !hasBooks;
+    $('book-list-hint').hidden = !hasBooks;
+    $('book-actions').hidden = !hasBooks;
+    $('library-empty').hidden = totalBooks > 0;
+    $('library-no-result').hidden = totalBooks === 0 || hasBooks;
+    $('library-count').textContent = totalBooks ? tCount('library.count', books.length, { shown: books.length, total: totalBooks }) : '';
+    updateBookActions();
+    renderMetadata(selectedBook());
+  }
+
+  function updateBookActions() {
+    const book = selectedBook();
+    $('book-relocate').hidden = !(book && book.missing);
+  }
+
+  async function refreshLibrary(selectId) {
+    const result = await api.queryLibrary({
+      search: $('library-search').value,
+      filter: $('library-filter').value,
+      sort: $('library-sort').value
+    });
+    books = result.books;
+    totalBooks = result.total;
+    renderLibrary(selectId);
+  }
+
+  function announceCount() {
+    announce(books.length ? tCount('library.countAnnounce', books.length) : t('library.noResult'));
+  }
+
+  let searchTimer = null;
+  function onSearchInput() {
+    clearTimeout(searchTimer);
+    // On attend une courte pause dans la frappe, pour ne pas couper NVDA à chaque lettre.
+    searchTimer = setTimeout(async () => {
+      await refreshLibrary();
+      if ($('library-search').value.trim()) announceCount();
+    }, 400);
+  }
+
+  async function onFilterOrSortChange() {
+    await saveSettings({ libraryFilter: $('library-filter').value, librarySort: $('library-sort').value });
+    await refreshLibrary();
+    announceCount();
+  }
+
+  // Compte rendu d'import lu par NVDA en une seule phrase par catégorie.
+  function importMessage(report) {
+    const names = (items, key) => items.map((i) => i[key]).join(', ');
+    const parts = [];
+    if (report.added.length === 1) parts.push(t('import.addedOne', { title: report.added[0].title }));
+    else if (report.added.length > 1) parts.push(t('import.addedMany', { count: report.added.length }));
+    if (report.relocated.length) parts.push(t('import.relocated', { titles: names(report.relocated, 'title') }));
+    if (report.duplicates.length) parts.push(t('import.duplicates', { titles: names(report.duplicates, 'existingTitle') }));
+    if (report.drm.length) parts.push(t('import.drm', { names: names(report.drm, 'name') }));
+    if (report.unsupported.length) parts.push(t('import.unsupported', { names: names(report.unsupported, 'name') }));
+    if (report.errors.length) parts.push(t('import.errors', { names: names(report.errors, 'name') }));
+    return parts.join(' ') || t('import.nothing');
+  }
+
+  async function handleImportReport(report) {
+    if (!report) return; // fenêtre de choix annulée
+    const focusId = report.added[0]?.id ?? report.relocated[0]?.id ?? report.duplicates[0]?.id;
+    // Le nouveau livre doit être visible : on efface une recherche ou un filtre qui le cacherait.
+    if (report.added.length && ($('library-search').value || $('library-filter').value !== 'all')) {
+      $('library-search').value = '';
+      $('library-filter').value = 'all';
+      await saveSettings({ libraryFilter: 'all' });
+    }
+    await refreshLibrary(focusId);
+    if (focusId !== undefined && books.length) $('book-list').focus();
+    else focusStart();
+    announce(importMessage(report));
+  }
+
+  async function importBooks(kind) {
+    await handleImportReport(await api.importBooks(kind));
+  }
+
+  function openBook() {
+    const book = selectedBook();
+    if (!book) return;
+    if (book.missing) {
+      announce(t('library.missingAnnounce', { title: book.title }));
+      return;
+    }
+    // La lecture arrive à l'étape 3 (audio) et à l'étape 6 (texte).
+    announce(t('announce.comingInStep', { step: book.kind === 'audio' ? 3 : 6 }));
+  }
+
+  function askRemove() {
+    const book = selectedBook();
+    if (!book) return;
+    $('remove-desc').textContent = t('remove.question', { title: book.title });
+    $('remove-dialog').dataset.id = String(book.id);
+    $('remove-dialog').showModal();
+  }
+
+  async function onRemoveClosed() {
+    const dialog = $('remove-dialog');
+    const id = Number(dialog.dataset.id);
+    if (dialog.returnValue !== 'remove') {
+      $('book-list').focus();
+      return;
+    }
+    const index = books.findIndex((b) => b.id === id);
+    const title = books[index]?.title;
+    await api.removeBook(id);
+    // Sélection sur le livre suivant, comme dans l'Explorateur de fichiers.
+    const next = books[index + 1] || books[index - 1];
+    await refreshLibrary(next?.id);
+    if (books.length) $('book-list').focus();
+    else focusStart();
+    announce(t('remove.done', { title }));
+  }
+
+  async function relocateBook() {
+    const book = selectedBook();
+    if (!book) return;
+    const result = await api.relocateBook(book.id);
+    if (result.status === 'canceled') return;
+    await refreshLibrary(book.id);
+    $('book-list').focus();
+    const messages = {
+      ok: () => t('relocate.ok', { title: book.title }),
+      mismatch: () => t(book.source === 'folder' ? 'relocate.needFolder' : 'relocate.mismatch'),
+      duplicate: () => t('relocate.duplicate', { title: result.existingTitle }),
+      drm: () => t('relocate.drm'),
+      unsupported: () => t('relocate.unsupported')
+    };
+    announce((messages[result.status] || (() => t('relocate.error')))());
+  }
+
+  // --- Métadonnées (complétées à l'étape 4) ----------------------------------
+  function renderMetadata(book) {
+    const list = $('metadata-list');
+    $('metadata-empty').hidden = Boolean(book);
+    list.hidden = !book;
+    if (!book) return;
+    const rows = [
+      ['metadata.title', book.title],
+      ['metadata.author', book.author],
+      ['metadata.type', t(KIND_LABEL[book.kind])],
+      ['metadata.files', book.source === 'folder' ? tCount('metadata.filesCount', book.fileCount) : ''],
+      ['metadata.size', formatSize(book.size)],
+      ['metadata.added', formatDate(book.addedAt)],
+      ['metadata.progress', book.finished ? t('library.status.finished') : formatPercent(book.progress)],
+      ['metadata.location', book.path],
+      ['metadata.status', book.missing ? t('metadata.missing') : '']
+    ].filter(([, value]) => value);
+    list.replaceChildren(...rows.flatMap(([key, value]) => {
+      const dt = document.createElement('dt');
+      dt.textContent = t(key);
+      const dd = document.createElement('dd');
+      dd.textContent = value;
+      if (key === 'metadata.location') dd.className = 'path';
+      return [dt, dd];
+    }));
+  }
+
+  // --- Glisser-déposer -------------------------------------------------------
+  function setupDragAndDrop() {
+    document.addEventListener('dragover', (event) => {
+      if (event.dataTransfer && [...event.dataTransfer.types].includes('Files')) {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'link';
+      }
+    });
+    document.addEventListener('drop', async (event) => {
+      if (!event.dataTransfer || !event.dataTransfer.files.length) return;
+      event.preventDefault();
+      if (isDialogOpen()) return;
+      await handleImportReport(await api.importDropped(event.dataTransfer.files));
+    });
   }
 
   // --- Navigation entre zones (F6 / Maj+F6) -----------------------------------
@@ -240,8 +472,9 @@
   }
 
   function focusStart() {
-    // Bibliothèque vide : on propose directement l'import.
-    $('library-import-audio').focus();
+    // Bibliothèque vide : on propose directement l'import ; sinon, la liste des livres.
+    if (books.length) $('book-list').focus();
+    else $('library-import-audio').focus();
   }
 
   // --- Commandes (menus et raccourcis) ---------------------------------------
@@ -258,7 +491,10 @@
     'speed-up': () => setSpeed((settings.speed ?? 1) + 0.05, speakUnlessFocused('speed')),
     'speed-down': () => setSpeed((settings.speed ?? 1) - 0.05, speakUnlessFocused('speed')),
     'speed-reset': () => setSpeed(1, { speak: true }),
-    'focus-library': () => $('region-library').focus(),
+    'import-audio': () => importBooks('audio'),
+    'import-audio-folder': () => importBooks('audio-folder'),
+    'import-text': () => importBooks('text'),
+    'focus-library': () => focusStart(),
     'focus-player': () => $('region-player').focus(),
     'focus-metadata': () => $('region-metadata').focus(),
     'next-region': () => moveRegion(1),
@@ -301,6 +537,10 @@
   async function start() {
     applyState(await api.getState());
     updateBookAvailability();
+    $('library-filter').value = settings.libraryFilter;
+    $('library-sort').value = settings.librarySort;
+    await refreshLibrary();
+    setupDragAndDrop();
 
     api.onCommand(runCommand);
     api.onState(applyState);
@@ -311,6 +551,19 @@
     }
     $('library-import-audio').addEventListener('click', () => runCommand('import-audio'));
     $('library-import-text').addEventListener('click', () => runCommand('import-text'));
+    $('library-search').addEventListener('input', onSearchInput);
+    $('library-filter').addEventListener('change', onFilterOrSortChange);
+    $('library-sort').addEventListener('change', onFilterOrSortChange);
+    $('book-list').addEventListener('change', () => { updateBookActions(); renderMetadata(selectedBook()); });
+    $('book-list').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') { event.preventDefault(); openBook(); }
+      if (event.key === 'Delete') { event.preventDefault(); askRemove(); }
+    });
+    $('book-list').addEventListener('dblclick', openBook);
+    $('book-open').addEventListener('click', openBook);
+    $('book-remove').addEventListener('click', askRemove);
+    $('book-relocate').addEventListener('click', relocateBook);
+    $('remove-dialog').addEventListener('close', onRemoveClosed);
 
     // Curseurs : NVDA lit la valeur (aria-valuetext) ; on enregistre quand l'utilisateur relâche.
     $('volume').addEventListener('input', (e) => {

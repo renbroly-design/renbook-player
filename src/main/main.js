@@ -7,9 +7,11 @@ const { app, BrowserWindow, Menu, ipcMain, nativeTheme, dialog, session } = requ
 const { loadStrings, translate, languageFromLocale } = require('./i18n');
 const { SettingsStore, adoptInstallerLanguage } = require('./settings');
 const { buildTemplate } = require('./menu');
+const { Library, AUDIO_EXTENSIONS, TEXT_EXTENSIONS } = require('./library');
 
 let mainWindow = null;
 let settings = null;
+let library = null;
 
 function currentLanguage() {
   return settings.get().language || languageFromLocale(app.getLocale());
@@ -94,9 +96,63 @@ function readLegalFile(name) {
   return '';
 }
 
+// Fenêtres natives de Windows pour choisir les livres : le choix de l'utilisateur vaut autorisation.
+const IMPORT_DIALOGS = {
+  'audio': () => ({
+    title: t('import.audio.title'),
+    properties: ['openFile', 'multiSelections'],
+    filters: [
+      { name: t('import.filter.audio'), extensions: AUDIO_EXTENSIONS.map((e) => e.slice(1)) },
+      { name: t('import.filter.all'), extensions: ['*'] }
+    ]
+  }),
+  'audio-folder': () => ({
+    title: t('import.folder.title'),
+    properties: ['openDirectory', 'multiSelections']
+  }),
+  'text': () => ({
+    title: t('import.text.title'),
+    properties: ['openFile', 'multiSelections'],
+    filters: [
+      { name: t('import.filter.text'), extensions: TEXT_EXTENSIONS.map((e) => e.slice(1)) },
+      { name: t('import.filter.all'), extensions: ['*'] }
+    ]
+  })
+};
+
+async function chooseAndImport(kind) {
+  const options = IMPORT_DIALOGS[kind];
+  if (!options) return null;
+  const result = await dialog.showOpenDialog(mainWindow, options());
+  if (result.canceled || !result.filePaths.length) return null;
+  return library.importPaths(result.filePaths);
+}
+
+async function chooseAndRelocate(id) {
+  const book = library.get(Number(id));
+  if (!book) return { status: 'not-found' };
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: t('relocate.title', { title: book.title }),
+    defaultPath: path.dirname(book.path),
+    properties: [book.source === 'folder' ? 'openDirectory' : 'openFile']
+  });
+  if (result.canceled || !result.filePaths.length) return { status: 'canceled' };
+  return library.relocate(book.id, result.filePaths[0]);
+}
+
 function registerIpc() {
   ipcMain.handle('app:get-state', () => interfaceState());
   ipcMain.handle('settings:update', (_event, changes) => updateSettings(changes));
+  ipcMain.handle('library:query', (_event, options) => library.query(options || {}));
+  ipcMain.handle('library:get', (_event, id) => library.get(Number(id)));
+  ipcMain.handle('library:import', (_event, kind) => chooseAndImport(String(kind)));
+  // Glisser-déposer : chemins de fichiers déposés par l'utilisateur dans la fenêtre.
+  ipcMain.handle('library:import-paths', (_event, paths) => {
+    const list = Array.isArray(paths) ? paths.filter((p) => typeof p === 'string' && path.isAbsolute(p)) : [];
+    return list.length ? library.importPaths(list) : null;
+  });
+  ipcMain.handle('library:remove', (_event, id) => library.remove(Number(id)));
+  ipcMain.handle('library:relocate', (_event, id) => chooseAndRelocate(id));
   ipcMain.handle('legal:get', () => ({
     license: readLegalFile('LICENSE.md'),
     notices: readLegalFile('THIRD_PARTY_NOTICES.md')
@@ -138,6 +194,9 @@ function createWindow() {
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 }
 
+// Dossier de données de remplacement, utilisé uniquement par les tests automatiques.
+if (process.env.RENBOOK_USER_DATA) app.setPath('userData', process.env.RENBOOK_USER_DATA);
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -151,6 +210,7 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     settings = new SettingsStore(app.getPath('userData'));
     adoptInstallerLanguage(settings, app.getPath('userData'));
+    library = new Library(path.join(app.getPath('userData'), 'renbook.db'));
     nativeTheme.themeSource = settings.get().theme;
     hardenSession();
     registerIpc();
@@ -159,4 +219,5 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on('window-all-closed', () => app.quit());
+  app.on('will-quit', () => { if (library) library.close(); });
 }

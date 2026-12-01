@@ -1,0 +1,343 @@
+'use strict';
+
+// Bibliothèque : chaque livre est un LIEN vers son fichier (ou dossier) d'origine, jamais une copie.
+// Stockage SQLite (module node:sqlite intégré à Electron, aucune dépendance native à compiler).
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { DatabaseSync } = require('node:sqlite');
+
+const AUDIO_EXTENSIONS = ['.mp3', '.m4a', '.m4b', '.aac', '.ogg', '.oga', '.opus', '.flac', '.wav', '.wma', '.mka', '.mp4', '.webm', '.aiff', '.aif', '.ac3', '.amr'];
+const TEXT_EXTENSIONS = ['.epub', '.pdf', '.txt', '.docx', '.odt', '.rtf', '.html', '.htm', '.md', '.markdown', '.fb2', '.mobi', '.azw3'];
+// Formats toujours protégés par DRM : on le dit clairement au lieu d'échouer en silence.
+const DRM_EXTENSIONS = ['.aax', '.aaxc', '.m4p', '.azw', '.kfx', '.acsm'];
+
+const SAMPLE_BYTES = 64 * 1024;
+
+const collator = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' });
+
+function extensionOf(file) {
+  return path.extname(file).toLowerCase();
+}
+
+function kindOfFile(file) {
+  const ext = extensionOf(file);
+  if (DRM_EXTENSIONS.includes(ext)) return 'drm';
+  if (AUDIO_EXTENSIONS.includes(ext)) return 'audio';
+  if (TEXT_EXTENSIONS.includes(ext)) return 'text';
+  return null;
+}
+
+// Clé de comparaison d'un chemin : Windows ne distingue pas majuscules et minuscules.
+function pathKey(p, platform = process.platform) {
+  const resolved = path.resolve(p);
+  return platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+// Titre lisible tiré d'un nom de fichier ou de dossier : « Le_Petit-Prince.mp3 » → « Le Petit-Prince ».
+function titleFromName(name) {
+  const base = name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return base || name;
+}
+
+// Pour la recherche : sans accents ni majuscules.
+function fold(text) {
+  return String(text || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+}
+
+// Empreinte partielle : taille + début + fin du fichier. Rapide même sur de gros livres audio.
+async function sampleHash(hash, file, size) {
+  const handle = await fsp.open(file, 'r');
+  try {
+    const head = Buffer.alloc(Math.min(SAMPLE_BYTES, size));
+    await handle.read(head, 0, head.length, 0);
+    hash.update(head);
+    if (size > SAMPLE_BYTES) {
+      const tail = Buffer.alloc(Math.min(SAMPLE_BYTES, size - SAMPLE_BYTES));
+      await handle.read(tail, 0, tail.length, size - tail.length);
+      hash.update(tail);
+    }
+  } finally {
+    await handle.close();
+  }
+}
+
+async function fingerprintFiles(files) {
+  const hash = crypto.createHash('sha256');
+  let total = 0;
+  for (const file of files) {
+    const { size } = await fsp.stat(file);
+    total += size;
+    hash.update(`${size}:`);
+    await sampleHash(hash, file, size);
+  }
+  return { fingerprint: hash.digest('hex'), size: total };
+}
+
+// Fichiers audio d'un dossier (sous-dossiers compris, pour CD1, CD2…), dans l'ordre naturel des noms.
+async function audioFilesIn(folder) {
+  const found = [];
+  const walk = async (dir, depth) => {
+    const entries = await fsp.readdir(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory() && depth < 3) await walk(full, depth + 1);
+      else if (entry.isFile() && kindOfFile(entry.name) === 'audio') found.push(full);
+    }
+  };
+  await walk(folder, 0);
+  // Les fichiers posés directement dans le dossier passent avant ceux des sous-dossiers (CD1, CD2…).
+  return found.sort((a, b) => {
+    const ra = path.relative(folder, a);
+    const rb = path.relative(folder, b);
+    const da = path.dirname(ra);
+    const db = path.dirname(rb);
+    if (da !== db && (da === '.' || db === '.')) return da === '.' ? -1 : 1;
+    return collator.compare(ra, rb);
+  });
+}
+
+const SCHEMA = `
+  CREATE TABLE IF NOT EXISTS books (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL CHECK (kind IN ('audio', 'text')),
+    source TEXT NOT NULL CHECK (source IN ('file', 'folder')),
+    path TEXT NOT NULL,
+    path_key TEXT NOT NULL UNIQUE,
+    fingerprint TEXT NOT NULL,
+    size INTEGER NOT NULL DEFAULT 0,
+    title TEXT NOT NULL,
+    author TEXT NOT NULL DEFAULT '',
+    narrator TEXT NOT NULL DEFAULT '',
+    series TEXT NOT NULL DEFAULT '',
+    series_index REAL,
+    isbn TEXT NOT NULL DEFAULT '',
+    added_at INTEGER NOT NULL,
+    last_played_at INTEGER,
+    progress REAL NOT NULL DEFAULT 0,
+    finished INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX IF NOT EXISTS books_fingerprint ON books (fingerprint);
+  CREATE TABLE IF NOT EXISTS book_files (
+    book_id INTEGER NOT NULL REFERENCES books (id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    path TEXT NOT NULL,
+    PRIMARY KEY (book_id, position)
+  );
+  PRAGMA user_version = 1;
+`;
+
+function rowToBook(row, exists) {
+  return {
+    id: row.id,
+    kind: row.kind,
+    source: row.source,
+    path: row.path,
+    size: row.size,
+    title: row.title,
+    author: row.author,
+    narrator: row.narrator,
+    series: row.series,
+    seriesIndex: row.series_index,
+    isbn: row.isbn,
+    addedAt: row.added_at,
+    lastPlayedAt: row.last_played_at,
+    progress: row.progress,
+    finished: Boolean(row.finished),
+    fileCount: row.file_count ?? 1,
+    missing: !exists(row.path)
+  };
+}
+
+// Filtre, recherche et tri : fonction pure, testée séparément.
+function filterAndSort(books, { search = '', filter = 'all', sort = 'title' } = {}) {
+  const needle = fold(search).trim();
+  const words = needle ? needle.split(/\s+/) : [];
+  const matchesFilter = {
+    'all': () => true,
+    'in-progress': (b) => b.progress > 0 && !b.finished,
+    'finished': (b) => b.finished,
+    'unread': (b) => b.progress === 0 && !b.finished,
+    'audio': (b) => b.kind === 'audio',
+    'text': (b) => b.kind === 'text'
+  }[filter] || (() => true);
+
+  const result = books.filter((b) => {
+    if (!matchesFilter(b)) return false;
+    if (!words.length) return true;
+    const haystack = fold([b.title, b.author, b.narrator, b.series].join(' '));
+    return words.every((w) => haystack.includes(w));
+  });
+
+  const byTitle = (a, b) => collator.compare(a.title, b.title);
+  const comparators = {
+    'title': byTitle,
+    'author': (a, b) => {
+      // Les livres sans auteur à la fin.
+      if (!a.author !== !b.author) return a.author ? -1 : 1;
+      return collator.compare(a.author, b.author) || byTitle(a, b);
+    },
+    'series': (a, b) => {
+      if (!a.series !== !b.series) return a.series ? -1 : 1;
+      return collator.compare(a.series, b.series)
+        || (a.seriesIndex ?? Infinity) - (b.seriesIndex ?? Infinity)
+        || byTitle(a, b);
+    },
+    'added': (a, b) => b.addedAt - a.addedAt || byTitle(a, b),
+    'last-played': (a, b) => (b.lastPlayedAt ?? -1) - (a.lastPlayedAt ?? -1) || byTitle(a, b)
+  };
+  return result.sort(comparators[sort] || byTitle);
+}
+
+class Library {
+  constructor(file, { platform = process.platform, now = () => Date.now() } = {}) {
+    if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
+    this.db = new DatabaseSync(file);
+    this.db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
+    this.db.exec(SCHEMA);
+    this.platform = platform;
+    this.now = now;
+  }
+
+  close() {
+    this.db.close();
+  }
+
+  exists(p) {
+    try { fs.accessSync(p); return true; } catch { return false; }
+  }
+
+  all() {
+    const rows = this.db.prepare(`
+      SELECT books.*, (SELECT COUNT(*) FROM book_files WHERE book_id = books.id) AS file_count
+      FROM books`).all();
+    return rows.map((row) => rowToBook(row, (p) => this.exists(p)));
+  }
+
+  get(id) {
+    const row = this.db.prepare(`
+      SELECT books.*, (SELECT COUNT(*) FROM book_files WHERE book_id = books.id) AS file_count
+      FROM books WHERE id = ?`).get(id);
+    return row ? rowToBook(row, (p) => this.exists(p)) : null;
+  }
+
+  files(id) {
+    return this.db.prepare('SELECT path FROM book_files WHERE book_id = ? ORDER BY position').all(id).map((r) => r.path);
+  }
+
+  query(options) {
+    const books = this.all();
+    return { total: books.length, books: filterAndSort(books, options) };
+  }
+
+  findDuplicate(key, fingerprint) {
+    return this.db.prepare('SELECT id, title FROM books WHERE path_key = ? OR fingerprint = ? LIMIT 1').get(key, fingerprint) || null;
+  }
+
+  // Analyse un chemin choisi par l'utilisateur : fichier audio, fichier texte ou dossier de livre audio.
+  async describe(target) {
+    const stat = await fsp.stat(target);
+    const name = path.basename(target);
+    if (stat.isDirectory()) {
+      const files = await audioFilesIn(target);
+      if (!files.length) return { status: 'unsupported', name };
+      const { fingerprint, size } = await fingerprintFiles(files);
+      return { status: 'ok', kind: 'audio', source: 'folder', files, fingerprint, size, title: titleFromName(name), name };
+    }
+    const kind = kindOfFile(target);
+    if (kind === 'drm') return { status: 'drm', name };
+    if (!kind) return { status: 'unsupported', name };
+    const { fingerprint, size } = await fingerprintFiles([target]);
+    return { status: 'ok', kind, source: 'file', files: [target], fingerprint, size, title: titleFromName(name), name };
+  }
+
+  // Importe une liste de chemins. Renvoie un compte rendu détaillé pour l'annonce NVDA.
+  async importPaths(paths) {
+    const report = { added: [], relocated: [], duplicates: [], drm: [], unsupported: [], errors: [] };
+    for (const target of paths) {
+      let info;
+      try {
+        info = await this.describe(target);
+      } catch {
+        report.errors.push({ name: path.basename(target) });
+        continue;
+      }
+      if (info.status !== 'ok') {
+        report[info.status].push({ name: info.name });
+        continue;
+      }
+      const key = pathKey(target, this.platform);
+      const duplicate = this.findDuplicate(key, info.fingerprint);
+      if (duplicate) {
+        // Même livre qu'un livre devenu introuvable (déplacé) : on met simplement son lien à jour.
+        const existing = this.get(duplicate.id);
+        if (existing && existing.missing && existing.kind === info.kind && existing.source === info.source) {
+          const moved = await this.relocate(duplicate.id, target);
+          if (moved.status === 'ok') {
+            report.relocated.push({ id: duplicate.id, title: duplicate.title });
+            continue;
+          }
+        }
+        report.duplicates.push({ name: info.name, existingTitle: duplicate.title, id: duplicate.id });
+        continue;
+      }
+      const id = this.insert(target, key, info);
+      report.added.push({ id, title: info.title });
+    }
+    return report;
+  }
+
+  insert(target, key, info) {
+    this.db.exec('BEGIN');
+    try {
+      const { lastInsertRowid } = this.db.prepare(`
+        INSERT INTO books (kind, source, path, path_key, fingerprint, size, title, added_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(info.kind, info.source, path.resolve(target), key, info.fingerprint, info.size, info.title, this.now());
+      const addFile = this.db.prepare('INSERT INTO book_files (book_id, position, path) VALUES (?, ?, ?)');
+      info.files.forEach((file, index) => addFile.run(lastInsertRowid, index, path.resolve(file)));
+      this.db.exec('COMMIT');
+      return Number(lastInsertRowid);
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  // Retire le livre de la bibliothèque. Le fichier d'origine n'est jamais touché.
+  remove(id) {
+    return this.db.prepare('DELETE FROM books WHERE id = ?').run(id).changes > 0;
+  }
+
+  // Nouveau chemin pour un livre introuvable : position de lecture et notes sont conservées
+  // (même identifiant). Le nouvel emplacement doit être du même genre que l'ancien.
+  async relocate(id, target) {
+    const book = this.get(id);
+    if (!book) return { status: 'not-found' };
+    let info;
+    try { info = await this.describe(target); } catch { return { status: 'error' }; }
+    if (info.status !== 'ok') return { status: info.status };
+    if (info.kind !== book.kind || info.source !== book.source) return { status: 'mismatch' };
+    const key = pathKey(target, this.platform);
+    const other = this.db.prepare('SELECT id, title FROM books WHERE path_key = ? AND id <> ?').get(key, id);
+    if (other) return { status: 'duplicate', existingTitle: other.title };
+    this.db.exec('BEGIN');
+    try {
+      this.db.prepare('UPDATE books SET path = ?, path_key = ?, fingerprint = ?, size = ? WHERE id = ?')
+        .run(path.resolve(target), key, info.fingerprint, info.size, id);
+      this.db.prepare('DELETE FROM book_files WHERE book_id = ?').run(id);
+      const addFile = this.db.prepare('INSERT INTO book_files (book_id, position, path) VALUES (?, ?, ?)');
+      info.files.forEach((file, index) => addFile.run(id, index, path.resolve(file)));
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+    return { status: 'ok', book: this.get(id) };
+  }
+}
+
+module.exports = {
+  Library, filterAndSort, titleFromName, pathKey, kindOfFile, audioFilesIn, fold,
+  AUDIO_EXTENSIONS, TEXT_EXTENSIONS, DRM_EXTENSIONS
+};

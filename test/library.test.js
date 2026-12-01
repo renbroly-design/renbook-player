@@ -1,0 +1,203 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { Library, filterAndSort, titleFromName, pathKey, kindOfFile } = require('../src/main/library');
+
+function tempDir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'renbook-library-'));
+}
+
+function write(file, content) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, content);
+  return file;
+}
+
+function newLibrary(dir, options) {
+  return new Library(path.join(dir, 'data', 'renbook.db'), options);
+}
+
+test('titre lisible tiré du nom de fichier', () => {
+  assert.equal(titleFromName('Le_Petit_Prince.mp3'), 'Le Petit Prince');
+  assert.equal(titleFromName('Dune - Tome 1.m4b'), 'Dune - Tome 1');
+  assert.equal(titleFromName('Mon dossier'), 'Mon dossier');
+});
+
+test('reconnaissance des formats, y compris ceux protégés par DRM', () => {
+  assert.equal(kindOfFile('a.MP3'), 'audio');
+  assert.equal(kindOfFile('a.m4b'), 'audio');
+  assert.equal(kindOfFile('a.epub'), 'text');
+  assert.equal(kindOfFile('a.pdf'), 'text');
+  assert.equal(kindOfFile('a.aax'), 'drm');
+  assert.equal(kindOfFile('a.exe'), null);
+});
+
+test('chemins Windows comparés sans tenir compte des majuscules', () => {
+  assert.equal(pathKey('/Livres/Dune.MP3', 'win32'), pathKey('/livres/dune.mp3', 'win32'));
+  assert.notEqual(pathKey('/Livres/Dune.MP3', 'linux'), pathKey('/livres/dune.mp3', 'linux'));
+});
+
+test('import d\'un fichier : un lien, jamais une copie', async () => {
+  const dir = tempDir();
+  const file = write(path.join(dir, 'livres', 'Le_Comte_de_Monte-Cristo.mp3'), 'audio-1');
+  const lib = newLibrary(dir);
+  const report = await lib.importPaths([file]);
+  assert.equal(report.added.length, 1);
+  const [book] = lib.all();
+  assert.equal(book.title, 'Le Comte de Monte-Cristo');
+  assert.equal(book.kind, 'audio');
+  assert.equal(book.path, path.resolve(file));
+  assert.equal(book.missing, false);
+  // Rien n'a été copié dans le dossier de données.
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'data')).filter((f) => !f.startsWith('renbook.db')), []);
+  lib.close();
+});
+
+test('anti-doublons : même chemin, ou même contenu ailleurs', async () => {
+  const dir = tempDir();
+  const file = write(path.join(dir, 'a', 'Livre.mp3'), 'même contenu');
+  const copy = write(path.join(dir, 'b', 'Copie du livre.mp3'), 'même contenu');
+  const lib = newLibrary(dir);
+  await lib.importPaths([file]);
+  const again = await lib.importPaths([file, copy]);
+  assert.equal(again.added.length, 0);
+  assert.equal(again.duplicates.length, 2);
+  assert.equal(again.duplicates[0].existingTitle, 'Livre');
+  assert.equal(lib.all().length, 1);
+  lib.close();
+});
+
+test('dossier de MP3 : un seul livre, fichiers dans l\'ordre naturel', async () => {
+  const dir = tempDir();
+  const folder = path.join(dir, 'Les Misérables');
+  for (const name of ['Chapitre 10.mp3', 'Chapitre 2.mp3', 'Chapitre 1.mp3', 'couverture.jpg', 'notes.txt']) {
+    write(path.join(folder, name), name);
+  }
+  write(path.join(folder, 'CD2', 'Chapitre 11.mp3'), 'cd2');
+  const lib = newLibrary(dir);
+  const report = await lib.importPaths([folder]);
+  assert.equal(report.added.length, 1);
+  const [book] = lib.all();
+  assert.equal(book.source, 'folder');
+  assert.equal(book.title, 'Les Misérables');
+  assert.equal(book.fileCount, 4);
+  assert.deepEqual(lib.files(book.id).map((f) => path.relative(folder, f)), [
+    'Chapitre 1.mp3', 'Chapitre 2.mp3', 'Chapitre 10.mp3', path.join('CD2', 'Chapitre 11.mp3')
+  ]);
+  lib.close();
+});
+
+test('formats protégés, non pris en charge et dossiers sans audio sont signalés', async () => {
+  const dir = tempDir();
+  const lib = newLibrary(dir);
+  const report = await lib.importPaths([
+    write(path.join(dir, 'audible.aax'), 'x'),
+    write(path.join(dir, 'programme.exe'), 'x'),
+    path.join(dir, 'inexistant.mp3'),
+    (fs.mkdirSync(path.join(dir, 'vide')), path.join(dir, 'vide'))
+  ]);
+  assert.deepEqual(report.drm.map((r) => r.name), ['audible.aax']);
+  assert.deepEqual(report.unsupported.map((r) => r.name), ['programme.exe', 'vide']);
+  assert.deepEqual(report.errors.map((r) => r.name), ['inexistant.mp3']);
+  assert.equal(lib.all().length, 0);
+  lib.close();
+});
+
+test('livre introuvable : signalé, puis relocalisé en gardant le même identifiant', async () => {
+  const dir = tempDir();
+  const file = write(path.join(dir, 'disque1', 'Livre.m4b'), 'contenu');
+  const lib = newLibrary(dir);
+  const { added: [{ id }] } = await lib.importPaths([file]);
+  const moved = path.join(dir, 'disque2', 'Livre.m4b');
+  fs.mkdirSync(path.dirname(moved));
+  fs.renameSync(file, moved);
+  assert.equal(lib.get(id).missing, true);
+  const result = await lib.relocate(id, moved);
+  assert.equal(result.status, 'ok');
+  assert.equal(lib.get(id).missing, false);
+  assert.equal(lib.get(id).path, path.resolve(moved));
+  assert.equal(lib.all().length, 1);
+  lib.close();
+});
+
+test('relocalisation refusée vers un autre genre de livre', async () => {
+  const dir = tempDir();
+  const lib = newLibrary(dir);
+  const { added: [{ id }] } = await lib.importPaths([write(path.join(dir, 'a.mp3'), 'a')]);
+  const result = await lib.relocate(id, write(path.join(dir, 'b.epub'), 'b'));
+  assert.equal(result.status, 'mismatch');
+  lib.close();
+});
+
+test('réimporter un livre déplacé met à jour son lien au lieu de le refuser', async () => {
+  const dir = tempDir();
+  const file = write(path.join(dir, 'ancien', 'Livre.mp3'), 'contenu unique');
+  const lib = newLibrary(dir);
+  const { added: [{ id }] } = await lib.importPaths([file]);
+  const moved = path.join(dir, 'nouveau', 'Livre.mp3');
+  fs.mkdirSync(path.dirname(moved));
+  fs.renameSync(file, moved);
+  const report = await lib.importPaths([moved]);
+  assert.deepEqual(report.relocated.map((r) => r.id), [id]);
+  assert.equal(report.duplicates.length, 0);
+  assert.equal(lib.get(id).path, path.resolve(moved));
+  lib.close();
+});
+
+test('retirer un livre ne supprime jamais le fichier d\'origine', async () => {
+  const dir = tempDir();
+  const file = write(path.join(dir, 'Livre.mp3'), 'x');
+  const lib = newLibrary(dir);
+  const { added: [{ id }] } = await lib.importPaths([file]);
+  assert.equal(lib.remove(id), true);
+  assert.equal(lib.all().length, 0);
+  assert.ok(fs.existsSync(file));
+  lib.close();
+});
+
+test('la bibliothèque est conservée après fermeture', async () => {
+  const dir = tempDir();
+  const lib = newLibrary(dir);
+  await lib.importPaths([write(path.join(dir, 'Livre.mp3'), 'x')]);
+  lib.close();
+  const reopened = newLibrary(dir);
+  assert.equal(reopened.all().length, 1);
+  reopened.close();
+});
+
+// --- Recherche, filtres, tri --------------------------------------------------
+
+const BOOKS = [
+  { id: 1, kind: 'audio', title: 'Dune', author: 'Frank Herbert', narrator: 'Vincent', series: 'Dune', seriesIndex: 1, addedAt: 3, lastPlayedAt: 10, progress: 0.4, finished: false },
+  { id: 2, kind: 'audio', title: 'Le Messie de Dune', author: 'Frank Herbert', narrator: '', series: 'Dune', seriesIndex: 2, addedAt: 2, lastPlayedAt: null, progress: 0, finished: false },
+  { id: 3, kind: 'text', title: 'Les Misérables', author: 'Victor Hugo', narrator: '', series: '', seriesIndex: null, addedAt: 1, lastPlayedAt: 20, progress: 1, finished: true },
+  { id: 4, kind: 'text', title: 'Émile', author: '', narrator: '', series: '', seriesIndex: null, addedAt: 4, lastPlayedAt: null, progress: 0, finished: false }
+];
+const ids = (list) => list.map((b) => b.id);
+
+test('recherche sans tenir compte des accents ni des majuscules, sur plusieurs champs', () => {
+  assert.deepEqual(ids(filterAndSort(BOOKS, { search: 'miserables' })), [3]);
+  assert.deepEqual(ids(filterAndSort(BOOKS, { search: 'EMILE' })), [4]);
+  assert.deepEqual(ids(filterAndSort(BOOKS, { search: 'herbert messie' })), [2]);
+  assert.deepEqual(ids(filterAndSort(BOOKS, { search: 'vincent' })), [1]);
+});
+
+test('filtres En cours, Terminés, Non lus, Audio, Texte', () => {
+  assert.deepEqual(ids(filterAndSort(BOOKS, { filter: 'in-progress' })), [1]);
+  assert.deepEqual(ids(filterAndSort(BOOKS, { filter: 'finished' })), [3]);
+  assert.deepEqual(ids(filterAndSort(BOOKS, { filter: 'unread' })).sort(), [2, 4]);
+  assert.deepEqual(ids(filterAndSort(BOOKS, { filter: 'audio' })).sort(), [1, 2]);
+  assert.deepEqual(ids(filterAndSort(BOOKS, { filter: 'text' })).sort(), [3, 4]);
+});
+
+test('tris par titre, auteur, série, date d\'ajout, dernière écoute', () => {
+  assert.deepEqual(ids(filterAndSort(BOOKS, { sort: 'title' })), [1, 4, 2, 3]);
+  assert.deepEqual(ids(filterAndSort(BOOKS, { sort: 'author' })), [1, 2, 3, 4]);
+  assert.deepEqual(ids(filterAndSort(BOOKS, { sort: 'series' })), [1, 2, 4, 3]);
+  assert.deepEqual(ids(filterAndSort(BOOKS, { sort: 'added' })), [4, 1, 2, 3]);
+  assert.deepEqual(ids(filterAndSort(BOOKS, { sort: 'last-played' })), [3, 1, 4, 2]);
+});
