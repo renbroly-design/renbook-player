@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src renbook-media:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: renbook-media:; media-src renbook-media:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title data-i18n="app.name">Renbook Player</title>
   <link rel="stylesheet" href="styles.css">
@@ -110,6 +110,11 @@
     <aside id="region-metadata" class="region" tabindex="-1" aria-labelledby="metadata-title">
       <h2 id="metadata-title" data-i18n="region.metadata">Métadonnées</h2>
       <p id="metadata-empty" class="empty" data-i18n="metadata.empty">Aucun livre sélectionné.</p>
+      <img id="metadata-cover" class="cover" alt="" hidden>
+      <div class="button-row" id="metadata-actions" hidden>
+        <button type="button" id="metadata-edit" data-i18n="metadata.edit">Modifier les métadonnées…</button>
+        <button type="button" id="metadata-reread" data-i18n="metadata.reread">Relire depuis le fichier</button>
+      </div>
       <dl id="metadata-list" class="metadata" hidden></dl>
     </aside>
 
@@ -191,6 +196,32 @@
       <div class="dialog-buttons">
         <button type="submit" value="remove" data-i18n="remove.confirm">Retirer</button>
         <button type="submit" value="cancel" data-i18n="settings.cancel" autofocus>Annuler</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Modification des métadonnées. -->
+  <dialog id="metadata-dialog" aria-labelledby="metadata-dialog-title" aria-describedby="metadata-dialog-hint">
+    <form method="dialog" id="metadata-form">
+      <h2 id="metadata-dialog-title" data-i18n="metadataEdit.title">Modifier les métadonnées</h2>
+      <p id="metadata-dialog-hint" class="hint" data-i18n="metadataEdit.hint">Les modifications sont enregistrées dans la bibliothèque. Le fichier d'origine n'est pas modifié.</p>
+      <div class="form-grid">
+        <div><label for="meta-title" data-i18n="metadata.title">Titre</label><input type="text" id="meta-title" name="title" required></div>
+        <div><label for="meta-author" data-i18n="metadata.author">Auteur</label><input type="text" id="meta-author" name="author"></div>
+        <div><label for="meta-narrator" data-i18n="metadata.narrator">Narrateur</label><input type="text" id="meta-narrator" name="narrator"></div>
+        <div><label for="meta-series" data-i18n="metadata.series">Série</label><input type="text" id="meta-series" name="series"></div>
+        <div><label for="meta-series-index" data-i18n="metadataEdit.seriesIndex">Numéro dans la série</label><input type="text" id="meta-series-index" name="seriesIndex" inputmode="decimal"></div>
+        <div><label for="meta-publisher" data-i18n="metadata.publisher">Éditeur</label><input type="text" id="meta-publisher" name="publisher"></div>
+        <div><label for="meta-year" data-i18n="metadata.year">Année</label><input type="text" id="meta-year" name="year" inputmode="numeric" maxlength="4"></div>
+        <div><label for="meta-language" data-i18n="metadataEdit.language">Langue (code, par exemple fr ou en)</label><input type="text" id="meta-language" name="language" maxlength="8"></div>
+        <div><label for="meta-genre" data-i18n="metadata.genre">Genre</label><input type="text" id="meta-genre" name="genre"></div>
+        <div><label for="meta-isbn" data-i18n="metadata.isbn">ISBN</label><input type="text" id="meta-isbn" name="isbn"></div>
+      </div>
+      <label for="meta-description" data-i18n="metadata.description">Description</label>
+      <textarea id="meta-description" name="description" rows="6" class="prose"></textarea>
+      <div class="dialog-buttons">
+        <button type="submit" value="save" data-i18n="settings.save">Enregistrer</button>
+        <button type="submit" value="cancel" data-i18n="settings.cancel" formnovalidate>Annuler</button>
       </div>
     </form>
   </dialog>

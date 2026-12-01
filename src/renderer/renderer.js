@@ -384,6 +384,8 @@
     renderPosition(true);
     updateBookAvailability();
     setupMediaSession();
+    renderPlayerCover();
+    mediaSessionChapter = -1;
     const where = { title: currentBook.title, chapter: chapterLabel(player.chapterIndex), time: spokenDuration(start - player.timeline.chapters[player.chapterIndex].start) };
     if (play) {
       announce(start > 0 ? t('player.resumePlaying', where) : t('player.startPlaying', where));
@@ -549,7 +551,9 @@
       title: currentBook.title,
       artist: currentBook.author || '',
       album: chapterTitle(index),
-      artwork: [{ src: '../../assets/logo/renbook-logo-1024.png', sizes: '1024x1024', type: 'image/png' }]
+      artwork: currentBook.coverUrl
+        ? [{ src: currentBook.coverUrl, type: 'image/jpeg' }]
+        : [{ src: '../../assets/logo/renbook-logo-1024.png', sizes: '1024x1024', type: 'image/png' }]
     });
   }
 
@@ -679,7 +683,7 @@
     $('library-no-result').hidden = totalBooks === 0 || hasBooks;
     $('library-count').textContent = totalBooks ? tCount('library.count', books.length, { shown: books.length, total: totalBooks }) : '';
     updateBookActions();
-    renderMetadata(selectedBook());
+    renderMetadata(metadataBook());
   }
 
   function updateBookActions() {
@@ -809,22 +813,57 @@
   }
 
   // --- Métadonnées (complétées à l'étape 4) ----------------------------------
+  function languageName(code) {
+    if (!code) return '';
+    try { return new Intl.DisplayNames([language], { type: 'language' }).of(code) || code; } catch { return code; }
+  }
+
+  function seriesText(book) {
+    if (!book.series) return '';
+    if (book.seriesIndex == null) return book.series;
+    return t('metadata.seriesWithNumber', { series: book.series, number: new Intl.NumberFormat(language).format(book.seriesIndex) });
+  }
+
   function renderMetadata(book) {
     const list = $('metadata-list');
+    const cover = $('metadata-cover');
     $('metadata-empty').hidden = Boolean(book);
     list.hidden = !book;
-    if (!book) return;
+    $('metadata-actions').hidden = !book;
+    if (!book) {
+      cover.hidden = true;
+      return;
+    }
+    // Couverture : texte alternatif lu par NVDA.
+    if (book.coverUrl) {
+      cover.src = book.coverUrl;
+      cover.alt = t('metadata.coverAlt', { title: book.title });
+      cover.hidden = false;
+    } else {
+      cover.hidden = true;
+      cover.removeAttribute('src');
+    }
+    $('metadata-reread').hidden = book.missing;
     const rows = [
       ['metadata.title', book.title],
       ['metadata.author', book.author],
+      ['metadata.narrator', book.narrator],
+      ['metadata.series', seriesText(book)],
+      ['metadata.publisher', book.publisher],
+      ['metadata.year', book.year],
+      ['metadata.language', languageName(book.language)],
+      ['metadata.genre', book.genre],
       ['metadata.type', t(KIND_LABEL[book.kind])],
       ['metadata.files', book.source === 'folder' ? tCount('metadata.filesCount', book.fileCount) : ''],
       ['metadata.duration', book.duration ? spokenDuration(book.duration) : ''],
       ['metadata.size', formatSize(book.size)],
       ['metadata.added', formatDate(book.addedAt)],
       ['metadata.progress', book.finished ? t('library.status.finished') : formatPercent(book.progress)],
+      ['metadata.isbn', book.isbn],
       ['metadata.location', book.path],
-      ['metadata.status', book.missing ? t('metadata.missing') : '']
+      ['metadata.status', book.missing ? t('metadata.missing') : ''],
+      ['metadata.edited', book.edited ? t('metadata.editedYes') : ''],
+      ['metadata.description', book.description]
     ].filter(([, value]) => value);
     list.replaceChildren(...rows.flatMap(([key, value]) => {
       const dt = document.createElement('dt');
@@ -832,8 +871,69 @@
       const dd = document.createElement('dd');
       dd.textContent = value;
       if (key === 'metadata.location') dd.className = 'path';
+      if (key === 'metadata.description') dd.className = 'description';
       return [dt, dd];
     }));
+  }
+
+  // Livre affiché dans le panneau : celui choisi dans la liste, sinon celui en lecture.
+  function metadataBook() {
+    return selectedBook() || currentBook;
+  }
+
+  const EDIT_FIELDS = ['title', 'author', 'narrator', 'series', 'seriesIndex', 'publisher', 'year', 'language', 'genre', 'isbn', 'description'];
+
+  function openMetadataEditor() {
+    const book = metadataBook();
+    if (!book) return announce(t('metadata.empty'));
+    const form = $('metadata-form');
+    for (const field of EDIT_FIELDS) {
+      const value = book[field];
+      form.elements[field].value = value == null ? '' : String(value);
+    }
+    $('metadata-dialog').dataset.id = String(book.id);
+    $('metadata-dialog-title').textContent = t('metadataEdit.titleFor', { title: book.title });
+    $('metadata-dialog').showModal();
+  }
+
+  async function onMetadataEditorClosed() {
+    const dialog = $('metadata-dialog');
+    if (dialog.returnValue !== 'save') return;
+    const form = $('metadata-form');
+    const fields = {};
+    for (const field of EDIT_FIELDS) fields[field] = form.elements[field].value;
+    const index = fields.seriesIndex.trim().replace(',', '.');
+    fields.seriesIndex = index === '' || Number.isNaN(Number(index)) ? null : Number(index);
+    const updated = await api.updateMetadata(Number(dialog.dataset.id), fields);
+    await afterMetadataChange(updated);
+    announce(t('metadataEdit.saved'));
+  }
+
+  async function rereadMetadata() {
+    const book = metadataBook();
+    if (!book || book.missing) return;
+    announce(t('metadataEdit.rereading'));
+    const updated = await api.rereadMetadata(book.id);
+    if (!updated) return announce(t('metadataEdit.rereadError'));
+    await afterMetadataChange(updated);
+    announce(t('metadataEdit.reread', { title: updated.title }));
+  }
+
+  async function afterMetadataChange(book) {
+    if (!book) return;
+    if (currentBook && currentBook.id === book.id) {
+      currentBook = { ...currentBook, ...book };
+      mediaSessionChapter = -1;
+      renderPosition(true);
+      renderPlayerCover();
+    }
+    await refreshLibrary(book.id);
+    renderMetadata(metadataBook());
+  }
+
+  function renderPlayerCover() {
+    const img = $('player-logo');
+    img.src = currentBook && currentBook.coverUrl ? currentBook.coverUrl : '../../assets/logo/renbook-logo-1024.png';
   }
 
   // --- Glisser-déposer -------------------------------------------------------
@@ -962,6 +1062,7 @@
     'focus-library': () => focusStart(),
     'focus-player': () => $('region-player').focus(),
     'focus-metadata': () => $('region-metadata').focus(),
+    'edit-metadata': openMetadataEditor,
     'next-region': () => moveRegion(1),
     'previous-region': () => moveRegion(-1),
     'open-settings': openSettings,
@@ -1030,6 +1131,17 @@
     $('book-remove').addEventListener('click', askRemove);
     $('book-relocate').addEventListener('click', relocateBook);
     $('remove-dialog').addEventListener('close', onRemoveClosed);
+    $('metadata-edit').addEventListener('click', openMetadataEditor);
+    $('metadata-reread').addEventListener('click', rereadMetadata);
+    $('metadata-dialog').addEventListener('close', onMetadataEditorClosed);
+    // Métadonnées complétées en arrière-plan : liste et panneau mis à jour sans déplacer le focus.
+    api.onLibraryChanged(async () => {
+      await refreshLibrary();
+      if (currentBook) {
+        const fresh = books.find((b) => b.id === currentBook.id);
+        if (fresh) await afterMetadataChange(fresh);
+      }
+    });
 
     // Curseurs : NVDA lit la valeur (aria-valuetext) ; on enregistre quand l'utilisateur relâche.
     $('volume').addEventListener('input', (e) => {
