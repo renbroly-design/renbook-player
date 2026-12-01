@@ -1,0 +1,39 @@
+# Fabrique l'installateur Windows de Renbook Player à chaque dépôt de code.
+name: Installateur Windows
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installateur:
+    runs-on: windows-latest
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installer les dépendances
+        run: npm ci
+
+      - name: Lancer les tests
+        run: npm test
+
+      - name: Fabriquer l'installateur
+        run: npm run dist
+
+      - name: Mettre l'installateur à disposition
+        uses: actions/upload-artifact@v4
+        with:
+          name: Renbook-Player-installateur-Windows
+          path: release/*.exe
+          retention-days: 30

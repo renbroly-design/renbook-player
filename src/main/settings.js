@@ -1,0 +1,90 @@
+'use strict';
+
+// Paramètres de l'utilisateur, enregistrés dans un fichier JSON du dossier de données de l'application.
+const fs = require('node:fs');
+const path = require('node:path');
+const { SUPPORTED_LANGUAGES } = require('./i18n');
+
+const THEMES = ['system', 'light', 'dark'];
+const JUMP_SECONDS = [10, 15, 30, 60];
+const SPEED_MIN = 0.5;
+const SPEED_MAX = 3;
+const VOLUME_MAX = 150;
+
+const DEFAULTS = Object.freeze({
+  language: null, // null = premier lancement : la langue est demandée à l'utilisateur
+  theme: 'system',
+  zoom: 0,
+  volume: 100, // en pourcentage, jusqu'à 150 % (amplification)
+  speed: 1, // de 0,5× à 3×, par pas de 0,05
+  jumpSeconds: 30,
+  checkUpdatesAtStartup: true
+});
+
+function roundSpeed(value) {
+  return Math.round(value * 20) / 20;
+}
+
+function sanitize(raw) {
+  const s = { ...DEFAULTS };
+  if (raw && typeof raw === 'object') {
+    if (SUPPORTED_LANGUAGES.includes(raw.language)) s.language = raw.language;
+    if (THEMES.includes(raw.theme)) s.theme = raw.theme;
+    if (Number.isInteger(raw.zoom) && raw.zoom >= -3 && raw.zoom <= 5) s.zoom = raw.zoom;
+    if (Number.isInteger(raw.volume) && raw.volume >= 0 && raw.volume <= VOLUME_MAX) s.volume = raw.volume;
+    if (typeof raw.speed === 'number' && raw.speed >= SPEED_MIN && raw.speed <= SPEED_MAX) s.speed = roundSpeed(raw.speed);
+    if (JUMP_SECONDS.includes(raw.jumpSeconds)) s.jumpSeconds = raw.jumpSeconds;
+    if (typeof raw.checkUpdatesAtStartup === 'boolean') s.checkUpdatesAtStartup = raw.checkUpdatesAtStartup;
+  }
+  return s;
+}
+
+class SettingsStore {
+  constructor(directory) {
+    this.file = path.join(directory, 'settings.json');
+    this.values = this.read();
+  }
+
+  read() {
+    try {
+      return sanitize(JSON.parse(fs.readFileSync(this.file, 'utf8')));
+    } catch {
+      return { ...DEFAULTS };
+    }
+  }
+
+  get() {
+    return { ...this.values };
+  }
+
+  update(changes) {
+    this.values = sanitize({ ...this.values, ...changes });
+    fs.mkdirSync(path.dirname(this.file), { recursive: true });
+    // Écriture via un fichier temporaire pour ne jamais laisser un fichier à moitié écrit.
+    const tmp = `${this.file}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(this.values, null, 2), 'utf8');
+    fs.renameSync(tmp, this.file);
+    return this.get();
+  }
+}
+
+// Au premier lancement, reprend la langue choisie dans l'installateur (fichier écrit par installer.nsh).
+function adoptInstallerLanguage(store, directory) {
+  const file = path.join(directory, 'installer-language.txt');
+  if (store.get().language !== null) return false;
+  let language;
+  try {
+    language = fs.readFileSync(file, 'utf8').trim();
+  } catch {
+    return false;
+  }
+  try { fs.rmSync(file); } catch { /* sans importance */ }
+  if (!SUPPORTED_LANGUAGES.includes(language)) return false;
+  store.update({ language });
+  return true;
+}
+
+module.exports = {
+  SettingsStore, sanitize, adoptInstallerLanguage, roundSpeed,
+  THEMES, JUMP_SECONDS, SPEED_MIN, SPEED_MAX, VOLUME_MAX, DEFAULTS
+};
