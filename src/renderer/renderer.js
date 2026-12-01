@@ -9,8 +9,6 @@
 
   // Fonctions prévues dans une étape ultérieure du développement (section « Ordre de construction »).
   const COMING_IN_STEP = {
-    'convert-mp3': 8,
-    'convert-text': 8,
     'backup': 9,
     'restore': 9,
     'check-updates': 9,
@@ -1138,6 +1136,226 @@
     $('voices-list').focus();
   }
 
+  // --- Conversion en M4B ----------------------------------------------------
+  const conversion = { items: [], cover: null, running: false, lastStep: -1 };
+
+  function convertItemLabel(item, index) {
+    return t('convert.item', { number: index + 1, title: item.title, file: item.name, duration: T.clock(item.duration) });
+  }
+
+  function renderConvertList(selectIndex) {
+    const list = $('convert-list');
+    list.replaceChildren(...conversion.items.map((item, index) => {
+      const option = document.createElement('option');
+      option.value = String(index);
+      option.textContent = convertItemLabel(item, index);
+      return option;
+    }));
+    const has = conversion.items.length > 0;
+    $('convert-files').hidden = !has;
+    $('convert-empty').hidden = has;
+    $('convert-audio-go').hidden = !has;
+    if (has) list.value = String(Math.max(0, Math.min(conversion.items.length - 1, selectIndex ?? 0)));
+    $('convert-chapter-title').value = has ? conversion.items[Number(list.value)].title : '';
+    const total = conversion.items.reduce((n, i) => n + (i.duration || 0), 0);
+    $('convert-bitrate-hint').textContent = has ? tCount('convert.summary', conversion.items.length, { duration: spokenDuration(total) }) : '';
+  }
+
+  function renderConvertCover() {
+    $('convert-cover-status').textContent = conversion.cover ? t('convert.coverStatus', { name: conversion.cover.name }) : t('convert.coverNoneStatus');
+    $('convert-cover-none').hidden = !conversion.cover;
+  }
+
+  function openConvertAudio() {
+    if (conversion.running) return announce(t('convert.busy'));
+    conversion.items = [];
+    conversion.cover = null;
+    $('convert-audio-form').reset();
+    $('convert-bitrate').value = '96';
+    renderConvertList();
+    renderConvertCover();
+    $('convert-audio-dialog').showModal();
+    $('convert-choose-folder').focus();
+  }
+
+  async function chooseConvertAudio(mode) {
+    const result = await api.convertChooseAudio(mode);
+    if (!result) return;
+    if (!result.items.length) {
+      announce(t('convert.noAudio'));
+      return;
+    }
+    conversion.items = result.items;
+    conversion.cover = result.cover;
+    const form = $('convert-audio-form');
+    for (const key of ['title', 'author', 'narrator', 'year', 'genre']) form.elements[key].value = result.meta[key] || '';
+    conversion.description = result.meta.description || '';
+    renderConvertList(0);
+    renderConvertCover();
+    $('convert-list').focus();
+    announce(tCount('convert.loaded', result.items.length, { duration: spokenDuration(result.items.reduce((n, i) => n + (i.duration || 0), 0)) }));
+  }
+
+  function moveConvertItem(step) {
+    const index = Number($('convert-list').value);
+    const target = index + step;
+    if (Number.isNaN(index) || target < 0 || target >= conversion.items.length) return announce(t(step < 0 ? 'convert.atTop' : 'convert.atBottom'));
+    const [item] = conversion.items.splice(index, 1);
+    conversion.items.splice(target, 0, item);
+    renderConvertList(target);
+    announce(t('convert.moved', { title: item.title, number: target + 1 }));
+  }
+
+  function removeConvertItem() {
+    const index = Number($('convert-list').value);
+    if (Number.isNaN(index) || !conversion.items[index]) return;
+    const [item] = conversion.items.splice(index, 1);
+    renderConvertList(index);
+    announce(t('convert.removed', { title: item.title }));
+    if (conversion.items.length) $('convert-list').focus();
+    else $('convert-choose-folder').focus();
+  }
+
+  function onConvertProgress({ progress }) {
+    const dialog = $('convert-progress-dialog');
+    if (conversion.running && !dialog.open) {
+      dialog.showModal();
+      $('convert-cancel').focus();
+    }
+    const percent = Math.round(progress * 100);
+    $('convert-progress').value = percent;
+    $('convert-progress-text').textContent = t('convert.progress', { percent: formatPercent(progress) });
+    const step = Math.floor(percent / 10);
+    if (step > conversion.lastStep && step > 0 && step < 10) {
+      conversion.lastStep = step;
+      announce(t('convert.progress', { percent: formatPercent(step / 10) }));
+    }
+  }
+
+  async function runConversion(task) {
+    conversion.running = true;
+    conversion.lastStep = -1;
+    $('convert-progress').value = 0;
+    $('convert-progress-text').textContent = t('convert.starting');
+    const dialog = $('convert-progress-dialog');
+    // La fenêtre de progression s'ouvre au premier signe de progression, après le choix du fichier.
+    try {
+      const result = await task();
+      if (dialog.open) dialog.close();
+      const messages = {
+        ok: () => t('convert.done', { file: result.file }),
+        cancelled: () => t('convert.cancelled'),
+        busy: () => t('convert.busy'),
+        'no-voice': () => t('tts.setupNeeded'),
+        'needs-ocr': () => t('convert.needsOcr'),
+        error: () => t('convert.error')
+      };
+      if (result.status !== 'canceled') announce((messages[result.status] || messages.error)());
+      if (result.status === 'ok') {
+        await refreshLibrary(result.bookId);
+        if (result.bookId) $('book-list').focus();
+      }
+      if (result.status === 'no-voice') openVoicesDialog();
+      return result;
+    } finally {
+      conversion.running = false;
+    }
+  }
+
+  async function onConvertAudioClosed() {
+    if ($('convert-audio-dialog').returnValue !== 'convert' || !conversion.items.length) return;
+    const form = $('convert-audio-form');
+    const meta = { description: conversion.description || '' };
+    for (const key of ['title', 'author', 'narrator', 'year', 'genre']) meta[key] = form.elements[key].value.trim();
+    const job = {
+      items: conversion.items.map((i) => ({ path: i.path, title: i.title, duration: i.duration })),
+      meta,
+      cover: conversion.cover ? conversion.cover.path : null,
+      bitrate: Number($('convert-bitrate').value)
+    };
+    await runConversion(() => api.convertAudio(job));
+  }
+
+  // Livre texte à convertir : celui choisi dans la bibliothèque, sinon celui ouvert.
+  function textBookToConvert() {
+    const selected = selectedBook();
+    if (selected && selected.kind === 'text' && !selected.missing) return selected;
+    if (currentBook && currentBook.kind === 'text') return currentBook;
+    return null;
+  }
+
+  async function openConvertText() {
+    if (conversion.running) return announce(t('convert.busy'));
+    const book = textBookToConvert();
+    if (!book) return announce(t('convert.chooseTextBook'));
+    const status = await api.ttsStatus();
+    const voice = status.voices.find((v) => v.id === status.voice && v.installed);
+    $('convert-text-book').textContent = t('convert.textBook', { title: book.title });
+    $('convert-text-voice').textContent = voice ? t('convert.textVoice', { name: voice.label }) : t('tts.setupNeeded');
+    $('convert-text-bitrate').value = '96';
+    $('convert-text-dialog').dataset.id = String(book.id);
+    $('convert-text-dialog').showModal();
+  }
+
+  async function onConvertTextClosed() {
+    const dialog = $('convert-text-dialog');
+    if (dialog.returnValue !== 'convert') return;
+    const bookId = Number(dialog.dataset.id);
+    await runConversion(() => api.convertText(bookId, Number($('convert-text-bitrate').value)));
+  }
+
+  function setupConversion() {
+    $('convert-choose-folder').addEventListener('click', () => chooseConvertAudio('folder'));
+    $('convert-choose-files').addEventListener('click', () => chooseConvertAudio('files'));
+    $('convert-up').addEventListener('click', () => moveConvertItem(-1));
+    $('convert-down').addEventListener('click', () => moveConvertItem(1));
+    $('convert-remove').addEventListener('click', removeConvertItem);
+    $('convert-list').addEventListener('change', () => {
+      const item = conversion.items[Number($('convert-list').value)];
+      $('convert-chapter-title').value = item ? item.title : '';
+    });
+    $('convert-list').addEventListener('keydown', (event) => {
+      if (event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+        event.preventDefault();
+        moveConvertItem(event.key === 'ArrowUp' ? -1 : 1);
+      } else if (event.key === 'Delete') {
+        event.preventDefault();
+        removeConvertItem();
+      }
+    });
+    $('convert-chapter-title').addEventListener('input', (event) => {
+      const index = Number($('convert-list').value);
+      const item = conversion.items[index];
+      if (!item) return;
+      item.title = event.target.value;
+      $('convert-list').options[index].textContent = convertItemLabel(item, index);
+    });
+    $('convert-cover-choose').addEventListener('click', async () => {
+      const cover = await api.convertChooseCover();
+      if (cover) {
+        conversion.cover = cover;
+        renderConvertCover();
+        announce(t('convert.coverStatus', { name: cover.name }));
+      }
+    });
+    $('convert-cover-none').addEventListener('click', () => {
+      conversion.cover = null;
+      renderConvertCover();
+      announce(t('convert.coverNoneStatus'));
+      $('convert-cover-choose').focus();
+    });
+    $('convert-audio-dialog').addEventListener('close', onConvertAudioClosed);
+    $('convert-text-dialog').addEventListener('close', onConvertTextClosed);
+    $('convert-text-voices').addEventListener('click', () => { $('convert-text-dialog').close(); openVoicesDialog(); });
+    $('convert-cancel').addEventListener('click', () => {
+      api.convertCancel();
+      $('convert-progress-text').textContent = t('convert.cancelling');
+    });
+    // Échap pendant la conversion : on demande l'annulation, la fenêtre se ferme ensuite.
+    $('convert-progress-dialog').addEventListener('cancel', (event) => { event.preventDefault(); api.convertCancel(); });
+    api.onConvertProgress(onConvertProgress);
+  }
+
   // --- Zoom, agrandissement, plein écran ------------------------------------
   async function zoom(direction) {
     if (isText()) {
@@ -2014,6 +2232,8 @@
     'export-notes': exportNotes,
     'sleep-timer': openSleepDialog,
     'voices': () => openVoicesDialog(),
+    'convert-mp3': openConvertAudio,
+    'convert-text': openConvertText,
     'follow-speech': () => $('speech-follow').click(),
     'next-region': () => moveRegion(1),
     'previous-region': () => moveRegion(-1),
@@ -2071,6 +2291,7 @@
     await refreshLibrary();
     setupDragAndDrop();
     setupPlayer();
+    setupConversion();
 
     api.onCommand(runCommand);
     api.onState(applyState);

@@ -339,6 +339,88 @@
     </form>
   </dialog>
 
+  <!-- Conversion d'un livre audio en plusieurs fichiers vers un seul M4B. -->
+  <dialog id="convert-audio-dialog" aria-labelledby="convert-audio-title" aria-describedby="convert-audio-intro">
+    <form method="dialog" id="convert-audio-form">
+      <h2 id="convert-audio-title" data-i18n="convert.audioTitle">Convertir un livre audio en M4B</h2>
+      <p id="convert-audio-intro" class="hint" data-i18n="convert.audioIntro">Rassemble un livre audio en plusieurs fichiers (MP3 ou autres) en un seul fichier M4B, avec un chapitre par fichier.</p>
+      <div class="button-row">
+        <button type="button" id="convert-choose-folder" data-i18n="convert.chooseFolderButton">Choisir un dossier…</button>
+        <button type="button" id="convert-choose-files" data-i18n="convert.chooseFilesButton">Choisir des fichiers…</button>
+      </div>
+      <p id="convert-empty" class="empty" data-i18n="convert.empty">Aucun fichier choisi.</p>
+      <div id="convert-files" hidden>
+        <label for="convert-list" data-i18n="convert.list">Fichiers, dans l'ordre du livre</label>
+        <select id="convert-list" size="8" aria-describedby="convert-list-hint"></select>
+        <p id="convert-list-hint" class="hint" data-i18n="convert.listHint">Alt+Flèche haut et Alt+Flèche bas déplacent le fichier choisi. Suppr le retire.</p>
+        <div class="button-row">
+          <button type="button" id="convert-up" data-i18n="convert.up">Monter</button>
+          <button type="button" id="convert-down" data-i18n="convert.down">Descendre</button>
+          <button type="button" id="convert-remove" data-i18n="convert.remove">Retirer</button>
+        </div>
+        <label for="convert-chapter-title" data-i18n="convert.chapterTitle">Titre du chapitre de ce fichier</label>
+        <input type="text" id="convert-chapter-title" maxlength="300">
+        <fieldset>
+          <legend data-i18n="convert.bookInfo">Informations du livre</legend>
+          <div class="form-grid">
+            <div><label for="convert-meta-title" data-i18n="metadata.title">Titre</label><input type="text" id="convert-meta-title" name="title" required></div>
+            <div><label for="convert-meta-author" data-i18n="metadata.author">Auteur</label><input type="text" id="convert-meta-author" name="author"></div>
+            <div><label for="convert-meta-narrator" data-i18n="metadata.narrator">Narrateur</label><input type="text" id="convert-meta-narrator" name="narrator"></div>
+            <div><label for="convert-meta-year" data-i18n="metadata.year">Année</label><input type="text" id="convert-meta-year" name="year" maxlength="4"></div>
+            <div><label for="convert-meta-genre" data-i18n="metadata.genre">Genre</label><input type="text" id="convert-meta-genre" name="genre"></div>
+          </div>
+        </fieldset>
+        <p id="convert-cover-status"></p>
+        <div class="button-row">
+          <button type="button" id="convert-cover-choose" data-i18n="convert.coverChoose">Choisir une couverture…</button>
+          <button type="button" id="convert-cover-none" data-i18n="convert.coverNone">Sans couverture</button>
+        </div>
+        <label for="convert-bitrate" data-i18n="convert.bitrate">Qualité du son</label>
+        <select id="convert-bitrate" name="bitrate" aria-describedby="convert-bitrate-hint">
+          <option value="64" data-i18n="convert.bitrate64">64 kbit/s (fichier plus léger)</option>
+          <option value="96" data-i18n="convert.bitrate96">96 kbit/s (recommandé pour la voix)</option>
+          <option value="128" data-i18n="convert.bitrate128">128 kbit/s (meilleure qualité)</option>
+        </select>
+        <p id="convert-bitrate-hint" class="hint"></p>
+      </div>
+      <div class="dialog-buttons">
+        <button type="submit" value="convert" id="convert-audio-go" data-i18n="convert.go">Convertir…</button>
+        <button type="submit" value="cancel" data-i18n="settings.cancel" formnovalidate>Annuler</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Conversion d'un livre texte en livre audio M4B. -->
+  <dialog id="convert-text-dialog" aria-labelledby="convert-text-title" aria-describedby="convert-text-book">
+    <form method="dialog" id="convert-text-form">
+      <h2 id="convert-text-title" data-i18n="convert.textTitle">Livre texte vers livre audio M4B</h2>
+      <p id="convert-text-book"></p>
+      <p id="convert-text-voice"></p>
+      <button type="button" id="convert-text-voices" data-i18n="convert.chooseVoice">Choisir la voix…</button>
+      <label for="convert-text-bitrate" data-i18n="convert.bitrate">Qualité du son</label>
+      <select id="convert-text-bitrate">
+        <option value="64" data-i18n="convert.bitrate64">64 kbit/s (fichier plus léger)</option>
+        <option value="96" data-i18n="convert.bitrate96">96 kbit/s (recommandé pour la voix)</option>
+        <option value="128" data-i18n="convert.bitrate128">128 kbit/s (meilleure qualité)</option>
+      </select>
+      <p class="hint" data-i18n="convert.textHint">La voix lit tout le livre : cela peut prendre du temps (environ un cinquième de la durée d'écoute). Un chapitre du livre devient un chapitre du livre audio.</p>
+      <div class="dialog-buttons">
+        <button type="submit" value="convert" data-i18n="convert.go">Convertir…</button>
+        <button type="submit" value="cancel" data-i18n="settings.cancel">Annuler</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Progression d'une conversion. -->
+  <dialog id="convert-progress-dialog" aria-labelledby="convert-progress-title" aria-describedby="convert-progress-text">
+    <h2 id="convert-progress-title" data-i18n="convert.progressTitle">Conversion en cours</h2>
+    <p id="convert-progress-text"></p>
+    <progress id="convert-progress" max="100" value="0" aria-labelledby="convert-progress-title"></progress>
+    <div class="dialog-buttons">
+      <button type="button" id="convert-cancel" data-i18n="convert.cancel">Annuler la conversion</button>
+    </div>
+  </dialog>
+
   <!-- Raccourcis clavier. -->
   <dialog id="shortcuts-dialog" aria-labelledby="shortcuts-title" aria-describedby="shortcuts-hint">
     <form method="dialog">

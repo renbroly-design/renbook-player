@@ -15,6 +15,8 @@ const metadata = require('./metadata');
 const textbook = require('./textbook');
 const { OcrEngine } = require('./ocr');
 const { Tts } = require('./tts');
+const convert = require('./convert');
+const { audioFilesIn, titleFromName, AUDIO_EXTENSIONS: AUDIO_EXT } = require('./library');
 
 let mainWindow = null;
 let settings = null;
@@ -22,6 +24,8 @@ let library = null;
 let closeConfirmed = false;
 let ocrEngine = null;
 let tts = null;
+let conversion = null; // conversion en cours : { controller }
+const convertAllowed = new Set(); // fichiers choisis par l'utilisateur pour la conversion
 
 // Fichiers audio que l'interface a le droit de lire : seulement ceux du livre ouvert, par jeton.
 const mediaTokens = new Map();
@@ -315,6 +319,88 @@ function finishTextOpen(book, text) {
   return { status: 'ok', book: publicBook(library.get(book.id)), blocks: text.blocks, chapters: text.chapters };
 }
 
+// --- Conversion en M4B ------------------------------------------------------------
+function convertWorkDir() {
+  return path.join(app.getPath('temp'), `renbook-conversion-${process.pid}-${Date.now()}`);
+}
+
+const collatorFr = new Intl.Collator('fr', { numeric: true, sensitivity: 'base' });
+
+async function chooseAudioForConversion(mode) {
+  const result = await dialog.showOpenDialog(mainWindow, mode === 'folder'
+    ? { title: t('convert.chooseFolder'), properties: ['openDirectory'] }
+    : { title: t('convert.chooseFiles'), properties: ['openFile', 'multiSelections'], filters: [{ name: t('import.filter.audio'), extensions: AUDIO_EXT.map((e) => e.slice(1)) }] });
+  if (result.canceled || !result.filePaths.length) return null;
+  const files = mode === 'folder'
+    ? await audioFilesIn(result.filePaths[0])
+    : result.filePaths.filter((f) => AUDIO_EXT.includes(path.extname(f).toLowerCase())).sort((a, b) => collatorFr.compare(path.basename(a), path.basename(b)));
+  if (!files.length) return { items: [] };
+  const items = [];
+  for (const file of files) {
+    let info = { duration: 0, tags: {} };
+    try { info = await media.probe(file); } catch { /* fichier illisible : signalé par sa durée nulle */ }
+    convertAllowed.add(path.resolve(file));
+    items.push({ path: file, name: path.basename(file), title: info.tags.title || titleFromName(path.basename(file)), duration: info.duration });
+  }
+  const folder = mode === 'folder' ? result.filePaths[0] : path.dirname(files[0]);
+  const meta = await metadata.read({ path: folder, kind: 'audio', source: 'folder', files, fingerprint: crypto.randomBytes(20).toString('hex') },
+    { coversDir: path.join(app.getPath('userData'), 'cache', 'conversion') });
+  if (meta.cover) convertAllowed.add(path.resolve(meta.cover));
+  return {
+    items,
+    meta: { title: meta.title || titleFromName(path.basename(folder)), author: meta.author, narrator: meta.narrator, year: meta.year, genre: meta.genre, description: meta.description },
+    cover: meta.cover ? { path: meta.cover, name: t('convert.coverFound') } : null
+  };
+}
+
+async function chooseCoverForConversion() {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: t('convert.chooseCover'), properties: ['openFile'],
+    filters: [{ name: t('convert.images'), extensions: ['jpg', 'jpeg', 'png', 'webp'] }]
+  });
+  if (result.canceled || !result.filePaths.length) return null;
+  convertAllowed.add(path.resolve(result.filePaths[0]));
+  return { path: result.filePaths[0], name: path.basename(result.filePaths[0]) };
+}
+
+async function chooseOutput(title) {
+  const safe = String(title || 'livre').replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ').trim().slice(0, 120) || 'livre';
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: t('convert.saveTitle'),
+    defaultPath: path.join(app.getPath('documents'), `${safe}.m4b`),
+    filters: [{ name: t('convert.m4bFilter'), extensions: ['m4b'] }]
+  });
+  return result.canceled || !result.filePath ? null : result.filePath;
+}
+
+// Lance une conversion, puis ajoute le livre obtenu à la bibliothèque.
+async function runConversion(title, task) {
+  if (conversion) return { status: 'busy' };
+  const output = await chooseOutput(title);
+  if (!output) return { status: 'canceled' };
+  const controller = new AbortController();
+  conversion = { controller };
+  const workDir = convertWorkDir();
+  send('convert:progress', { progress: 0 }); // l'interface ouvre alors la fenêtre de progression
+  try {
+    await task({ output, workDir, signal: controller.signal, onProgress: (progress) => send('convert:progress', { progress }) });
+    const report = await library.importPaths([output]);
+    const added = report.added[0] || report.relocated[0] || report.duplicates[0] || null;
+    return { status: 'ok', file: path.basename(output), bookId: added ? added.id : null };
+  } catch (error) {
+    if (error instanceof convert.Cancelled) return { status: 'cancelled' };
+    return { status: error.message === 'voice' || error.message === 'engine' ? 'no-voice' : 'error' };
+  } finally {
+    conversion = null;
+  }
+}
+
+function sanitizeMeta(meta) {
+  const out = {};
+  for (const key of ['title', 'author', 'narrator', 'year', 'genre', 'description']) out[key] = String((meta || {})[key] || '').slice(0, key === 'description' ? 4000 : 300);
+  return out;
+}
+
 function registerIpc() {
   ipcMain.handle('app:get-state', () => interfaceState());
   ipcMain.handle('settings:update', (_event, changes) => updateSettings(changes));
@@ -383,6 +469,33 @@ function registerIpc() {
       return { status: error.message === 'voice' || error.message === 'engine' ? error.message : 'error' };
     }
   });
+  // Conversion en M4B.
+  ipcMain.handle('convert:choose-audio', (_event, mode) => chooseAudioForConversion(mode));
+  ipcMain.handle('convert:choose-cover', () => chooseCoverForConversion());
+  ipcMain.handle('convert:audio', (_event, job) => {
+    const items = Array.isArray(job && job.items) ? job.items : [];
+    // Seulement des fichiers choisis par l'utilisateur dans les fenêtres de Windows.
+    if (!items.length || !items.every((i) => typeof i.path === 'string' && convertAllowed.has(path.resolve(i.path)))) return { status: 'error' };
+    const cover = job.cover && convertAllowed.has(path.resolve(job.cover)) ? job.cover : null;
+    const meta = sanitizeMeta(job.meta);
+    const clean = items.map((i) => ({ path: i.path, title: String(i.title || '').slice(0, 300) || titleFromName(path.basename(i.path)), duration: Number(i.duration) || 0 }));
+    return runConversion(meta.title, (run) => convert.audioToM4b({ items: clean, meta, cover, bitrate: Number(job.bitrate), ...run }));
+  });
+  ipcMain.handle('convert:text', async (_event, bookId, bitrate) => {
+    const book = library.get(Number(bookId));
+    if (!book || book.kind !== 'text' || book.missing) return { status: 'error' };
+    const voiceId = settings.get().ttsVoice;
+    const voice = tts.catalog().find((v) => v.id === voiceId);
+    if (!tts.engineInstalled() || !voice || !voice.installed) return { status: 'no-voice' };
+    let text;
+    try { text = await textbook.load(book.path, book.fingerprint, textCacheDir(), { title: book.title }); } catch { return { status: 'error' }; }
+    if (text.needsOcr) return { status: 'needs-ocr' };
+    const meta = sanitizeMeta({ title: book.title, author: book.author, narrator: voice.label, year: book.year, genre: book.genre, description: book.description });
+    return runConversion(book.title, (run) => convert.textToM4b({
+      book: text, voice: tts.converter(voiceId, run.workDir), meta, cover: book.cover, bitrate: Number(bitrate), ...run
+    }));
+  });
+  ipcMain.handle('convert:cancel', () => { if (conversion) conversion.controller.abort(); return true; });
   ipcMain.handle('window:fullscreen', (_event, on) => {
     if (mainWindow) mainWindow.setFullScreen(Boolean(on));
     return Boolean(mainWindow && mainWindow.isFullScreen());

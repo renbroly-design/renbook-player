@@ -283,6 +283,16 @@ class Tts {
     return file;
   }
 
+  // Processus Piper dédié à une conversion : ses fichiers WAV restent dans son propre dossier.
+  converter(id, outputDir) {
+    const voice = VOICES.find((v) => v.id === id);
+    if (!voice || !this.modelInstalled(voice.model)) throw new Error('voice');
+    if (!this.engineInstalled()) throw new Error('engine');
+    const process = new PiperProcess(this.executable(), this.voiceFile(voice.model), outputDir);
+    const speaker = MODELS[voice.model].speakers > 1 ? voice.speaker : null;
+    return { synthesize: (text) => process.synthesize(text, speaker), stop: () => process.stop() };
+  }
+
   // On ne garde que les derniers fichiers produits.
   cleanCache(keep) {
     let files;
