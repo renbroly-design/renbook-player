@@ -25,9 +25,9 @@ const SAMPLE_BASE = 'https://rhasspy.github.io/piper-samples/samples/';
 // Voix françaises de Piper (catalogue officiel v1.0.0) : fichiers, tailles, empreintes MD5, licences.
 const MODELS = {
   'fr_FR-siwis-medium': { name: 'siwis', quality: 'medium', rate: 22050, onnx: [63201294, '20e876e8c839e9b11a26085858f2300c'], json: [4875, 'a407e7e6901feb79c2ea2a5466076cce'], license: 'CC BY 4.0' },
-  'fr_FR-upmc-medium': { name: 'upmc', quality: 'medium', rate: 22050, onnx: [76733615, '6837ede9408c7e1b39fa4a126af9e865'], json: [4996, '574571ae93aba72dbd159582981037da'], license: 'CC BY-SA 4.0' },
+  'fr_FR-upmc-medium': { name: 'upmc', quality: 'medium', rate: 22050, speakers: 2, onnx: [76733615, '6837ede9408c7e1b39fa4a126af9e865'], json: [4996, '574571ae93aba72dbd159582981037da'], license: 'CC BY-SA 4.0' },
   'fr_FR-tom-medium': { name: 'tom', quality: 'medium', rate: 44100, onnx: [63511038, '5b460c2394a871e675f5c798af149412'], json: [4959, '964d58602df7adf76c2401b070f68ea2'], license: 'AGPL v3' },
-  'fr_FR-mls-medium': { name: 'mls', quality: 'medium', rate: 22050, onnx: [76733750, '87831389d3ae92347d91e38b0c57add9'], json: [7036, 'be41a30aab03788f5e5c4fe51620ccbe'], license: 'CC BY 4.0' },
+  'fr_FR-mls-medium': { name: 'mls', quality: 'medium', rate: 22050, speakers: 125, onnx: [76733750, '87831389d3ae92347d91e38b0c57add9'], json: [7036, 'be41a30aab03788f5e5c4fe51620ccbe'], license: 'CC BY 4.0' },
   'fr_FR-siwis-low': { name: 'siwis', quality: 'low', rate: 16000, onnx: [28130791, 'fcb614122005d70f27e4e61e58b4bb56'], json: [4157, '5222111c6eaa632c7ea01a5a8938e5e1'], license: 'CC BY 4.0' },
   'fr_FR-gilles-low': { name: 'gilles', quality: 'low', rate: 16000, onnx: [63104526, 'f984386d1f0927597f09a3ec10b11b5d'], json: [4158, '38b1775fef8b9de50f15f63c5d8b8643'], license: 'CC0' },
   'fr_FR-mls_1840-low': { name: 'mls_1840', quality: 'low', rate: 16000, onnx: [63104526, '1873b5d95cb0aad9909d32d1747ae72b'], json: [4160, 'eb0a76447f47f9114f832b1a0da9a8b3'], license: 'CC BY 4.0' }
@@ -121,7 +121,7 @@ class PiperProcess {
     this.pending = [];
     this.buffer = '';
     fs.mkdirSync(outputDir, { recursive: true });
-    this.child = spawn(executable, ['--model', modelFile, '--json-input', '--output_dir', outputDir, '--quiet'], {
+    this.child = spawn(executable, ['--model', modelFile, '--json-input', '--output_dir', outputDir], {
       cwd: path.dirname(executable),
       windowsHide: true
     });
@@ -150,12 +150,15 @@ class PiperProcess {
     for (const waiter of this.pending.splice(0)) waiter.reject(error);
   }
 
-  synthesize(text, speaker) {
+  // speaker : seulement pour une voix à plusieurs locuteurs (Piper s'arrête sinon).
+  synthesize(text, speaker = null) {
     if (this.dead) return Promise.reject(new Error('piper-exit'));
     const file = path.join(this.outputDir, `${Date.now()}-${crypto.randomBytes(4).toString('hex')}.wav`);
+    const request = { text, output_file: file };
+    if (Number.isInteger(speaker)) request.speaker_id = speaker;
     return new Promise((resolve, reject) => {
       this.pending.push({ resolve: () => resolve(file), reject });
-      this.child.stdin.write(`${JSON.stringify({ text, speaker_id: speaker, output_file: file })}\n`);
+      this.child.stdin.write(`${JSON.stringify(request)}\n`);
     });
   }
 
@@ -275,7 +278,7 @@ class Tts {
       this.process = new PiperProcess(this.executable(), this.voiceFile(voice.model), this.cacheDir);
       this.processKey = key;
     }
-    const file = await this.process.synthesize(text, voice.speaker);
+    const file = await this.process.synthesize(text, MODELS[voice.model].speakers > 1 ? voice.speaker : null);
     this.cleanCache(file);
     return file;
   }
