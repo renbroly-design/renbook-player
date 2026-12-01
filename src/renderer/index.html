@@ -103,6 +103,7 @@
         </div>
       </div>
 
+      <button type="button" id="speech-follow" data-i18n="tts.followButton" hidden>Revenir au passage lu</button>
       <p id="sleep-status" class="hint">Minuterie de sommeil désactivée.</p>
     </main>
 
@@ -317,6 +318,27 @@
     </div>
   </dialog>
 
+  <!-- Voix de lecture (Piper). -->
+  <dialog id="voices-dialog" aria-labelledby="voices-title" aria-describedby="voices-intro">
+    <form method="dialog">
+      <h2 id="voices-title" data-i18n="tts.title">Voix de lecture</h2>
+      <p id="voices-intro" class="hint" data-i18n="tts.intro">Voix françaises de Piper : gratuites, elles fonctionnent sans Internet une fois téléchargées.</p>
+      <p id="engine-status"></p>
+      <button type="button" id="engine-install" data-i18n="tts.engineButton" hidden>Installer le moteur de voix Piper…</button>
+      <label for="voices-list" data-i18n="tts.list">Voix françaises</label>
+      <select id="voices-list" size="8"></select>
+      <progress id="voice-progress" max="100" value="0" aria-labelledby="voice-progress-text" hidden></progress>
+      <p id="voice-progress-text" class="hint"></p>
+      <div class="dialog-buttons">
+        <button type="button" id="voice-sample" data-i18n="tts.sample">Écouter un extrait</button>
+        <button type="button" id="voice-download" data-i18n="tts.downloadButton">Télécharger…</button>
+        <button type="button" id="voice-use" data-i18n="tts.use">Utiliser cette voix</button>
+        <button type="button" id="voice-remove" data-i18n="tts.remove">Supprimer…</button>
+        <button type="submit" value="close" data-i18n="dialog.close">Fermer</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Raccourcis clavier. -->
   <dialog id="shortcuts-dialog" aria-labelledby="shortcuts-title" aria-describedby="shortcuts-hint">
     <form method="dialog">
@@ -350,6 +372,7 @@
   </dialog>
 
   <script src="timeline.js"></script>
+  <script src="speech.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

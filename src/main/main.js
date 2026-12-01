@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Readable } = require('node:stream');
 const crypto = require('node:crypto');
-const { app, BrowserWindow, Menu, ipcMain, nativeTheme, dialog, session, protocol } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, nativeTheme, dialog, session, protocol, net } = require('electron');
 const { loadStrings, translate, languageFromLocale } = require('./i18n');
 const { SettingsStore, adoptInstallerLanguage } = require('./settings');
 const { buildTemplate } = require('./menu');
@@ -14,15 +14,26 @@ const media = require('./media');
 const metadata = require('./metadata');
 const textbook = require('./textbook');
 const { OcrEngine } = require('./ocr');
+const { Tts } = require('./tts');
 
 let mainWindow = null;
 let settings = null;
 let library = null;
 let closeConfirmed = false;
 let ocrEngine = null;
+let tts = null;
 
 // Fichiers audio que l'interface a le droit de lire : seulement ceux du livre ouvert, par jeton.
 const mediaTokens = new Map();
+// Fichiers de la voix de lecture (morceaux synthétisés, extraits) : gardés séparément, les plus récents.
+const voiceTokens = new Map();
+
+function voiceUrl(file) {
+  const token = crypto.randomUUID();
+  voiceTokens.set(token, file);
+  while (voiceTokens.size > 80) voiceTokens.delete(voiceTokens.keys().next().value);
+  return `renbook-media://media/${token}`;
+}
 const MEDIA_SCHEME = 'renbook-media';
 
 protocol.registerSchemesAsPrivileged([{
@@ -190,7 +201,8 @@ async function serveCover(name) {
 async function serveMedia(request) {
   const url = new URL(request.url);
   if (url.host === 'cover') return serveCover(url.pathname.replace(/^\//, ''));
-  const file = mediaTokens.get(url.pathname.replace(/^\//, ''));
+  const token = url.pathname.replace(/^\//, '');
+  const file = mediaTokens.get(token) || voiceTokens.get(token);
   if (!file) return new Response(null, { status: 404 });
   let size;
   try { ({ size } = await fs.promises.stat(file)); } catch { return new Response(null, { status: 404 }); }
@@ -347,6 +359,30 @@ function registerIpc() {
     await textbook.writeCache(textCacheDir(), book.fingerprint, text);
     return finishTextOpen(book, text);
   });
+  // Lecture à voix haute (Piper).
+  ipcMain.handle('tts:status', () => ({ ...tts.status(), voice: settings.get().ttsVoice }));
+  const ttsProgress = (what, id) => (progress) => send('tts:progress', { what, id, progress });
+  ipcMain.handle('tts:install-engine', async () => {
+    try { await tts.installEngine(ttsProgress('engine')); return { status: 'ok' }; } catch (error) { return { status: error.message === 'checksum' ? 'checksum' : 'error' }; }
+  });
+  ipcMain.handle('tts:install-voice', async (_event, id) => {
+    try { await tts.installVoice(String(id), ttsProgress('voice', id)); return { status: 'ok' }; } catch (error) { return { status: error.message === 'checksum' ? 'checksum' : 'error' }; }
+  });
+  ipcMain.handle('tts:remove-voice', async (_event, id) => {
+    await tts.removeVoice(String(id));
+    if (settings.get().ttsVoice === id) settings.update({ ttsVoice: null });
+    return tts.status();
+  });
+  ipcMain.handle('tts:sample', async (_event, id) => {
+    try { return { status: 'ok', url: voiceUrl(await tts.sample(String(id))) }; } catch { return { status: 'error' }; }
+  });
+  ipcMain.handle('tts:speak', async (_event, text, id) => {
+    try {
+      return { status: 'ok', url: voiceUrl(await tts.synthesize(String(text).slice(0, 2000), String(id))) };
+    } catch (error) {
+      return { status: error.message === 'voice' || error.message === 'engine' ? error.message : 'error' };
+    }
+  });
   ipcMain.handle('window:fullscreen', (_event, on) => {
     if (mainWindow) mainWindow.setFullScreen(Boolean(on));
     return Boolean(mainWindow && mainWindow.isFullScreen());
@@ -436,6 +472,11 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     settings = new SettingsStore(app.getPath('userData'));
     adoptInstallerLanguage(settings, app.getPath('userData'));
+    tts = new Tts({
+      dir: path.join(app.getPath('userData'), 'tts'),
+      cacheDir: path.join(app.getPath('userData'), 'cache', 'tts'),
+      fetchImpl: (url, options) => net.fetch(url, options)
+    });
     library = new Library(path.join(app.getPath('userData'), 'renbook.db'), {
       readMetadata: (info) => metadata.read(info, { coversDir: coversDir() })
     });
@@ -450,6 +491,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on('window-all-closed', () => app.quit());
   app.on('will-quit', () => {
     if (ocrEngine) ocrEngine.stop();
+    if (tts) tts.stopProcess();
     if (library) library.close();
   });
 }

@@ -11,6 +11,8 @@ Renbook Player is licensed under PolyForm Strict 1.0.0 (see `LICENSE.md`). The c
 | FFmpeg et FFprobe (version LGPL, programmes séparés appelés par Renbook Player) | 7.x ou plus récent | LGPL 2.1 ou ultérieure | https://ffmpeg.org — compilation : https://github.com/BtbN/FFmpeg-Builds |
 | PDF.js (pdfjs-dist) | 6.x | Apache 2.0 | https://github.com/mozilla/pdf.js |
 | Reconnaissance de texte de Windows (Windows.Media.Ocr) | composant de Windows, non distribué | — | https://learn.microsoft.com/uwp/api/windows.media.ocr |
+| Piper (rhasspy/piper, version 2023.11.14-2) — téléchargé à la demande, non inclus | 2023.11.14-2 | MIT ; contient eSpeak NG (GPL v3) et ONNX Runtime (MIT) | https://github.com/rhasspy/piper |
+| Voix françaises de Piper — téléchargées à la demande, non incluses | v1.0.0 | selon la voix : CC BY 4.0, CC BY-SA 4.0, CC0, AGPL v3 (affichée avant téléchargement) | https://huggingface.co/rhasspy/piper-voices |
 | NSIS (installateur, via electron-builder) | 3.x | zlib/libpng | https://nsis.sourceforge.io |
 
 Electron inclut Chromium et d'autres composants ; leurs licences sont fournies avec Electron (fichier `LICENSES.chromium.html`).
