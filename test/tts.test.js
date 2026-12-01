@@ -97,7 +97,14 @@ test('vrai Piper sous Windows : moteur, voix, extrait et synthèse', { skip: pro
   await tts.installVoice('siwis-low');
   const sample = await tts.sample('siwis-low');
   assert.ok(fs.statSync(sample).size > 1000);
-  const wav = await tts.synthesize('Bonjour, je suis la voix de Renbook Player. Les élèves ont été très sages.', 'siwis-low');
+  t.diagnostic(`Fichiers du moteur : ${fs.readdirSync(path.dirname(tts.executable())).join(', ')}`);
+  let wav;
+  try {
+    wav = await tts.synthesize('Bonjour, je suis la voix de Renbook Player. Les élèves ont été très sages.', 'siwis-low');
+  } catch (error) {
+    t.diagnostic(`Piper : code ${error.code}, messages : ${error.log}`);
+    throw error;
+  }
   const size = fs.statSync(wav).size;
   t.diagnostic(`WAV : ${size} octets`);
   assert.ok(size > 20000);
