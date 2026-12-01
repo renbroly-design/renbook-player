@@ -137,9 +137,12 @@ class PiperProcess {
         if (waiter) waiter.resolve(line);
       }
     });
-    this.child.stderr.on('data', () => {}); // messages d'information de Piper
+    // Messages de Piper : gardés (fin seulement) pour expliquer un éventuel arrêt.
+    this.log = '';
+    this.child.stderr.setEncoding('utf8');
+    this.child.stderr.on('data', (chunk) => { this.log = (this.log + chunk).slice(-4000); });
     this.child.on('error', (error) => this.fail(error));
-    this.child.on('exit', () => this.fail(new Error('piper-exit')));
+    this.child.on('exit', (code) => this.fail(Object.assign(new Error('piper-exit'), { code, log: this.log })));
   }
 
   fail(error) {
