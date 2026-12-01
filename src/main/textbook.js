@@ -255,7 +255,8 @@ function pdfjs() {
 async function openPdf(file) {
   const lib = await pdfjs();
   const data = new Uint8Array(await fsp.readFile(file));
-  const fontDir = path.join(path.dirname(require.resolve('pdfjs-dist/package.json')), 'standard_fonts') + path.sep;
+  // pdf.js exige des barres obliques « / » et une barre finale, même sous Windows.
+  const fontDir = `${path.join(path.dirname(require.resolve('pdfjs-dist/package.json')), 'standard_fonts').split(path.sep).join('/')}/`;
   return lib.getDocument({ data, isEvalSupported: false, standardFontDataUrl: fontDir, verbosity: 0 }).promise;
 }
 
