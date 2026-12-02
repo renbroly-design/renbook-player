@@ -74,3 +74,8 @@ test('recherche des mises à jour au démarrage activée par défaut et désacti
   assert.equal(sanitize({ checkUpdatesAtStartup: false }).checkUpdatesAtStartup, false);
   assert.equal(sanitize({ checkUpdatesAtStartup: 'non' }).checkUpdatesAtStartup, true);
 });
+
+test('annonce des changements de chapitre désactivée par défaut', () => {
+  assert.equal(DEFAULTS.announceChapters, false);
+  assert.equal(sanitize({ announceChapters: true }).announceChapters, true);
+});

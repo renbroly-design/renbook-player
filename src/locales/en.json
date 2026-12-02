@@ -485,5 +485,6 @@
   "backup.restoreConfirm": "Restore",
   "backup.restoring": "Restoring, Renbook Player is restarting…",
   "settings.skipSilence": "Skip silences longer than one second",
-  "settings.skipSilenceHint": "The voice is not changed: long silences are simply skipped. Each file is analysed once, when it starts playing."
+  "settings.skipSilenceHint": "The voice is not changed: long silences are simply skipped. Each file is analysed once, when it starts playing.",
+  "settings.announceChapters": "Announce each new chapter while listening (screen reader)"
 }

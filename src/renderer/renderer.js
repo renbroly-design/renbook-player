@@ -544,11 +544,12 @@
       if (target !== null) audio.currentTime = target;
     }
     renderPosition();
-    // Changement de chapitre pendant l'écoute : annoncé une fois.
+    // Changement de chapitre pendant l'écoute : silencieux par défaut, pour ne pas couvrir le livre
+    // avec le lecteur d'écran (Ctrl+I donne le chapitre à la demande). Annonce possible en option.
     const index = T.chapterAt(absolutePosition(), player.timeline);
     if (index !== player.chapterIndex) {
       player.chapterIndex = index;
-      if (!audio.paused) announce(chapterLabel(index));
+      if (!audio.paused && settings.announceChapters) announce(chapterLabel(index));
     }
     if (!audio.paused && Date.now() - player.lastSave > SAVE_EVERY_MS) savePlayback();
     // Fin du chapitre visée par la minuterie : arrêt précis, sans attendre la seconde suivante.
@@ -2261,6 +2262,7 @@
     form.elements.autoRewindSeconds.value = String(settings.autoRewindSeconds);
     form.elements.normalize.checked = settings.normalize;
     form.elements.skipSilence.checked = settings.skipSilence;
+    form.elements.announceChapters.checked = settings.announceChapters;
     form.elements.resumeLastBook.checked = settings.resumeLastBook;
     $('settings-dialog').showModal();
   }
@@ -2276,6 +2278,7 @@
       autoRewindSeconds: Number(form.elements.autoRewindSeconds.value),
       normalize: form.elements.normalize.checked,
       skipSilence: form.elements.skipSilence.checked,
+      announceChapters: form.elements.announceChapters.checked,
       resumeLastBook: form.elements.resumeLastBook.checked
     });
     applyState(state);
