@@ -1,5 +1,9 @@
 # Nouveautés de Renbook Player
 
+## Version 1.1.1
+
+- **Lecture plus tranquille avec NVDA ou JAWS** : le lecteur d'écran n'annonce plus chaque nouveau chapitre pendant l'écoute, ce qui couvrait le livre. Ctrl+I donne toujours le chapitre en cours à la demande. Les annonces peuvent être réactivées dans les Paramètres (« Annoncer chaque nouveau chapitre pendant l'écoute »).
+
 ## Version 1.1.0
 
 - **Saut des silences** (Paramètres) : les silences de plus d'une seconde des livres audio sont passés automatiquement, sans modifier la voix. Chaque fichier est analysé une seule fois, au début de sa lecture, et le résultat est gardé.

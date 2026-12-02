@@ -175,7 +175,7 @@ Aucun raccourci n'utilise Insert ni Verr. Maj. (touches de NVDA). Tous sont list
 ## 16. Règles d'accessibilité
 
 - Éléments HTML natifs (`button`, `select`, `dialog`, `input`, menus), étiquettes explicites, navigation complète au clavier, ordre de tabulation logique.
-- Annonces par régions `aria-live` : changement de chapitre, signet ajouté, minuterie, progression des conversions et des téléchargements. Jamais d'annonce en continu de la position.
+- Annonces par régions `aria-live` : signet ajouté, minuterie, progression des conversions et des téléchargements. Jamais d'annonce en continu de la position, ni de changement de chapitre pendant l'écoute (option désactivée par défaut, Ctrl+I à la demande).
 - Curseurs de volume, de vitesse et de position lisibles par NVDA (valeur annoncée en pourcentage, en « × » ou en temps).
 - Thèmes clair, sombre et système avec contrastes conformes WCAG AA.
 - Chaque version est testée avec NVDA avant publication.
