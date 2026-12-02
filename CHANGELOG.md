@@ -1,8 +1,13 @@
 # Nouveautés de Renbook Player
 
+## Version 1.1.3
+
+- **Lecture / pause : Espace et Ctrl+P**. Ctrl+P fonctionne de nouveau partout, y compris dans un champ de saisie ; Espace reste disponible en dehors des boutons, cases à cocher, listes déroulantes et champs de saisie.
+- **Mise à jour proposée au démarrage, même si une fenêtre est ouverte** : la recherche au démarrage (activée par défaut, désactivable dans les Paramètres avec « Rechercher les mises à jour au démarrage ») ne perd plus la proposition quand une autre fenêtre est ouverte à ce moment-là, par exemple le choix de la langue au premier lancement ; elle s'affiche dès que cette fenêtre est fermée.
+
 ## Version 1.1.2
 
-- **Espace met en lecture ou en pause, partout** : dans la bibliothèque, sur la position, le volume, la vitesse ou dans le texte du livre. Sur un bouton, une case à cocher, une liste déroulante ou un champ de saisie, Espace garde son rôle habituel. Ce raccourci remplace Ctrl+P.
+- **Espace met en lecture ou en pause, partout** : dans la bibliothèque, sur la position, le volume, la vitesse ou dans le texte du livre. Sur un bouton, une case à cocher, une liste déroulante ou un champ de saisie, Espace garde son rôle habituel. Ce raccourci remplaçait Ctrl+P (rétabli en 1.1.3).
 - **Ouvrir un livre depuis l'Explorateur de Windows** : Renbook Player apparaît désormais dans « Ouvrir avec » pour tous les formats audio et texte pris en charge (M4B, MP3, EPUB, PDF, TXT…), ainsi que dans Paramètres de Windows > Applications par défaut. Le livre ouvert ainsi est ajouté à la bibliothèque (lien, sans doublon) puis ouvert directement ; un livre audio démarre aussitôt. Renbook Player ne devient jamais le programme par défaut d'un format sans votre accord. Cette inscription est faite par l'installateur, pas par la version portable.
 
 ## Version 1.1.1

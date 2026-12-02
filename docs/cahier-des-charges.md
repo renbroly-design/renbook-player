@@ -156,7 +156,7 @@ Aucun raccourci n'utilise Insert ni Verr. Maj. (touches de NVDA). Tous sont list
 
 | Action | Raccourci |
 | --- | --- |
-| Lecture / Pause | Espace, partout sauf sur un bouton, une case à cocher, une liste déroulante ou un champ de saisie |
+| Lecture / Pause | Ctrl+P partout ; Espace partout sauf sur un bouton, une case à cocher, une liste déroulante ou un champ de saisie |
 | Reculer / Avancer | Ctrl+Flèche gauche / Ctrl+Flèche droite |
 | Chapitre précédent / suivant | Ctrl+Page préc. / Ctrl+Page suiv. |
 | Aller au chapitre (liste) | Ctrl+G |

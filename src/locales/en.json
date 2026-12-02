@@ -222,7 +222,7 @@
   "player.playError": "Playback could not start.",
   "player.startPlaying": "Playing “{title}”. {chapter}.",
   "player.resumePlaying": "Resuming “{title}”. {chapter}, position in the chapter: {time}.",
-  "player.readyToResume": "Ready to resume “{title}”. {chapter}, position in the chapter: {time}. Space to start playback.",
+  "player.readyToResume": "Ready to resume “{title}”. {chapter}, position in the chapter: {time}. Space or Ctrl+P to start playback.",
   "player.atStart": "Start of the book.",
   "player.atEnd": "You are at the end of the book.",
   "player.lastChapter": "This is the last chapter.",

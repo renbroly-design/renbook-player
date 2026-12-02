@@ -46,7 +46,7 @@ function buildTemplate(t, actions, current) {
     {
       label: t('menu.play'),
       submenu: [
-        cmd('menu.play.playPause', 'play-pause', 'Space', { inPage: true }),
+        cmd('menu.play.playPause', 'play-pause', 'CmdOrCtrl+P'), // Espace aussi, traité par l'interface
         cmd('menu.play.rewind', 'rewind', 'CmdOrCtrl+Left', { inPage: true }),
         cmd('menu.play.forward', 'forward', 'CmdOrCtrl+Right', { inPage: true }),
         cmd('menu.play.previousChapter', 'previous-chapter', 'CmdOrCtrl+PageUp'),
