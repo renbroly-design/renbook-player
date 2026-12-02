@@ -1,7 +1,7 @@
 {
   "name": "renbook-player",
   "productName": "Renbook Player",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Lecteur de livres audio et de livres texte, accessible avec NVDA",
   "main": "src/main/main.js",
   "private": true,
@@ -11,7 +11,7 @@
     "start": "electron .",
     "test": "node --test test/*.test.js",
     "predist": "node -e \"const fs=require('fs');fs.mkdirSync('build',{recursive:true});fs.copyFileSync('LICENSE.md','build/license.txt')\"",
-    "dist": "electron-builder --win nsis --x64 --publish never"
+    "dist": "electron-builder --win nsis portable --x64 --publish never"
   },
   "devDependencies": {
     "electron": "45.5.0",
@@ -32,7 +32,8 @@
       "package.json",
       "LICENSE.md",
       "THIRD_PARTY_NOTICES.md",
-      "assets/logo/**/*"
+      "assets/logo/**/*",
+      "CHANGELOG.md"
     ],
     "extraResources": [
       {
@@ -52,6 +53,12 @@
       "target": [
         {
           "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
           "arch": [
             "x64"
           ]
@@ -79,6 +86,9 @@
       "installerIcon": "assets/logo/renbook.ico",
       "uninstallerIcon": "assets/logo/renbook.ico",
       "installerHeaderIcon": "assets/logo/renbook.ico"
+    },
+    "portable": {
+      "artifactName": "Renbook-Player-Portable-${version}.${ext}"
     }
   },
   "dependencies": {

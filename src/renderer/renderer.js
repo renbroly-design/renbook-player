@@ -7,13 +7,6 @@
 
   const REGION_IDS = ['region-library', 'region-player', 'region-metadata', 'region-text'];
 
-  // Fonctions prévues dans une étape ultérieure du développement (section « Ordre de construction »).
-  const COMING_IN_STEP = {
-    'backup': 9,
-    'restore': 9,
-    'check-updates': 9,
-    'whats-new': 9
-  };
 
   // Raccourcis présentés dans Aide > Raccourcis clavier. Les éléments « key.* » sont traduits.
   const SHORTCUTS = [
@@ -41,6 +34,7 @@
   ];
 
   let strings = {};
+  let appVersion = '';
   let language = 'fr';
   let settings = {};
   let currentBook = null; // livre en lecture : arrive à l'étape 3
@@ -68,9 +62,6 @@
     announceTimer = setTimeout(() => { announcer.textContent = message; }, 100);
   }
 
-  function comingSoon(command) {
-    announce(t('announce.comingInStep', { step: COMING_IN_STEP[command] }));
-  }
 
   // --- Formats ---------------------------------------------------------------
   function formatSpeed(value) {
@@ -99,6 +90,7 @@
   }
 
   function applyState(state) {
+    appVersion = state.version;
     strings = state.strings;
     language = state.language;
     settings = state.settings;
@@ -1356,6 +1348,115 @@
     api.onConvertProgress(onConvertProgress);
   }
 
+  // --- Mises à jour ---------------------------------------------------------
+  let updateInfo = null;
+  let updateStep = -1;
+
+  function showUpdate(info) {
+    if (isDialogOpen()) return; // proposée plus tard, sans interrompre une autre fenêtre
+    updateInfo = info;
+    $('update-summary').textContent = t('update.summary', { version: info.version, current: info.current });
+    $('update-notes').value = info.notes || t('update.noNotes');
+    $('update-progress').hidden = true;
+    $('update-progress-text').textContent = '';
+    $('update-install').textContent = info.portable ? t('update.openPage') : t('update.install');
+    $('update-dialog').showModal();
+    $('update-install').focus();
+  }
+
+  async function checkUpdates({ manual }) {
+    if (manual) announce(t('update.checking'));
+    const result = await api.checkUpdates();
+    if (result.status !== 'ok') {
+      if (manual) announce(t('update.error'));
+      return;
+    }
+    if (result.available) showUpdate(result);
+    else if (manual) announce(t('update.upToDate', { version: result.current }));
+  }
+
+  async function installUpdate() {
+    if (!updateInfo) return;
+    updateStep = -1;
+    $('update-install').setAttribute('aria-disabled', 'true');
+    if (!updateInfo.portable) {
+      $('update-progress').hidden = false;
+      announce(t('update.downloading', { percent: formatPercent(0) }));
+    }
+    // La position de lecture est enregistrée avant que l'installation ferme Renbook Player.
+    if (currentBook) { if (isText() ? speech.playing : !audio.paused) await pause(); else await savePlayback(); }
+    const result = await api.installUpdate();
+    $('update-install').removeAttribute('aria-disabled');
+    if (result.status === 'installing') {
+      $('update-progress-text').textContent = t('update.installing');
+      announce(t('update.installing'));
+    } else if (result.status === 'portable') {
+      $('update-dialog').close();
+      announce(t('update.portable'));
+    } else {
+      $('update-progress').hidden = true;
+      announce(t(result.status === 'checksum' ? 'update.checksum' : 'update.downloadError'));
+    }
+  }
+
+  function onUpdateProgress({ progress }) {
+    const percent = Math.round(progress * 100);
+    $('update-progress').value = percent;
+    $('update-progress-text').textContent = t('update.downloading', { percent: formatPercent(progress) });
+    const step = Math.floor(percent / 10);
+    if (step > updateStep && step > 0 && step < 10) {
+      updateStep = step;
+      announce(t('update.downloading', { percent: formatPercent(step / 10) }));
+    }
+  }
+
+  async function onUpdateDialogClosed() {
+    if ($('update-dialog').returnValue === 'skip' && updateInfo) {
+      await api.skipUpdate(updateInfo.version);
+      announce(t('update.skipped', { version: updateInfo.version }));
+    }
+  }
+
+  function showTextDialog(title, text) {
+    $('text-dialog-title').textContent = title;
+    $('text-dialog-label').textContent = title;
+    $('text-dialog-content').value = text;
+    $('text-dialog').showModal();
+    $('text-dialog-content').focus();
+    $('text-dialog-content').setSelectionRange(0, 0);
+  }
+
+  async function showWhatsNew() {
+    const text = await api.whatsNew();
+    showTextDialog(t('update.whatsNewTitle', { version: appVersion }), text || t('licenses.missing'));
+  }
+
+  // --- Sauvegarde et restauration --------------------------------------------
+  async function backupData() {
+    if (currentBook) await savePlayback();
+    const result = await api.backupData();
+    if (result.status === 'ok') announce(tCount('backup.done', result.books, { file: result.file }));
+    else if (result.status === 'error') announce(t('backup.error'));
+  }
+
+  async function restoreData() {
+    const result = await api.chooseRestore();
+    if (result.status === 'canceled') return;
+    if (result.status !== 'ready') return announce(t(result.status === 'newer' ? 'backup.newer' : 'backup.invalid'));
+    const ok = await confirmDialog({
+      title: t('backup.restoreTitle'),
+      message: tCount('backup.restoreQuestion', result.books, { date: formatDate(Date.parse(result.created) || Date.now()) }),
+      confirm: t('backup.restoreConfirm')
+    });
+    if (!ok) return;
+    if (currentBook) {
+      audio.pause();
+      stopSpeaking();
+    }
+    announce(t('backup.restoring'));
+    await api.applyRestore(); // Renbook Player redémarre
+  }
+
   // --- Zoom, agrandissement, plein écran ------------------------------------
   async function zoom(direction) {
     if (isText()) {
@@ -2232,6 +2333,10 @@
     'export-notes': exportNotes,
     'sleep-timer': openSleepDialog,
     'voices': () => openVoicesDialog(),
+    'check-updates': () => checkUpdates({ manual: true }),
+    'whats-new': showWhatsNew,
+    'backup': backupData,
+    'restore': restoreData,
     'convert-mp3': openConvertAudio,
     'convert-text': openConvertText,
     'follow-speech': () => $('speech-follow').click(),
@@ -2249,7 +2354,6 @@
     'text-fullscreen': () => setTextFullscreen(!textView.fullscreen),
     'left-fullscreen': () => { if (textView.fullscreen) setTextFullscreen(false); }
   };
-  for (const command of Object.keys(COMING_IN_STEP)) commands[command] = () => comingSoon(command);
 
   function runCommand(command) {
     const handler = commands[command];
@@ -2292,6 +2396,12 @@
     setupDragAndDrop();
     setupPlayer();
     setupConversion();
+    $('update-install').addEventListener('click', () => {
+      if ($('update-install').getAttribute('aria-disabled') !== 'true') installUpdate();
+    });
+    $('update-dialog').addEventListener('close', onUpdateDialogClosed);
+    api.onUpdateAvailable(showUpdate);
+    api.onUpdateProgress(onUpdateProgress);
 
     api.onCommand(runCommand);
     api.onState(applyState);

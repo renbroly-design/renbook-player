@@ -11,7 +11,7 @@ Renbook Player est un lecteur gratuit de livres audio et de livres texte pour Wi
 - Bibliothèque, métadonnées et couvertures, signets et notes, minuterie de sommeil.
 - Conversion d'un livre audio en MP3 ou d'un livre texte en livre audio M4B.
 
-**Statut** : en développement. Cahier des charges : [docs/cahier-des-charges.md](docs/cahier-des-charges.md).
+**Télécharger** : dernière version sur la page [Releases](https://github.com/renbroly-design/renbook-player/releases/latest). Installation, version portable et avertissement SmartScreen : [docs/installation.md](docs/installation.md). Nouveautés : [CHANGELOG.md](CHANGELOG.md). Cahier des charges : [docs/cahier-des-charges.md](docs/cahier-des-charges.md).
 
 **Licence** : logiciel gratuit à code source consultable, sous [PolyForm Strict 1.0.0](LICENSE.md). Usage non commercial uniquement ; modification et redistribution interdites. Renbook Player s'appuie sur des composants open source, chacun sous sa propre licence.
 
@@ -26,7 +26,7 @@ Renbook Player is a free audiobook and ebook player for Windows 11, fully usable
 - Library, metadata and covers, bookmarks and notes, sleep timer.
 - Converts MP3 audiobooks or text books to M4B.
 
-**Status**: in development. Specification (French): [docs/cahier-des-charges.md](docs/cahier-des-charges.md).
+**Download**: latest version on the [Releases](https://github.com/renbroly-design/renbook-player/releases/latest) page. Installation guide (French): [docs/installation.md](docs/installation.md). Specification (French): [docs/cahier-des-charges.md](docs/cahier-des-charges.md).
 
 **License**: free, source-available software under [PolyForm Strict 1.0.0](LICENSE.md). Noncommercial use only; modification and redistribution are not permitted. Renbook Player relies on open source components, each under its own license.
 

@@ -5,7 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Readable } = require('node:stream');
 const crypto = require('node:crypto');
-const { app, BrowserWindow, Menu, ipcMain, nativeTheme, dialog, session, protocol, net } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, nativeTheme, dialog, session, protocol, net, shell } = require('electron');
+const { spawn } = require('node:child_process');
 const { loadStrings, translate, languageFromLocale } = require('./i18n');
 const { SettingsStore, adoptInstallerLanguage } = require('./settings');
 const { buildTemplate } = require('./menu');
@@ -16,6 +17,8 @@ const textbook = require('./textbook');
 const { OcrEngine } = require('./ocr');
 const { Tts } = require('./tts');
 const convert = require('./convert');
+const updates = require('./updates');
+const backup = require('./backup');
 const { audioFilesIn, titleFromName, AUDIO_EXTENSIONS: AUDIO_EXT } = require('./library');
 
 let mainWindow = null;
@@ -401,6 +404,104 @@ function sanitizeMeta(meta) {
   return out;
 }
 
+// --- Mises à jour -------------------------------------------------------------------
+let pendingUpdate = null;
+
+async function checkForUpdates() {
+  try {
+    const result = await updates.checkLatest({ currentVersion: app.getVersion(), fetchImpl: (url, options) => net.fetch(url, options) });
+    if (result.available) pendingUpdate = result;
+    return { status: 'ok', ...result, portable: Boolean(PORTABLE_DIR) };
+  } catch {
+    return { status: 'error' };
+  }
+}
+
+// Recherche discrète au démarrage (option des paramètres), quelques secondes après l'ouverture.
+function checkUpdatesAtStartup() {
+  if (!settings.get().checkUpdatesAtStartup || process.env.RENBOOK_USER_DATA) return;
+  setTimeout(async () => {
+    const result = await checkForUpdates();
+    if (result.status === 'ok' && result.available && result.version !== settings.get().skippedVersion) send('updates:available', result);
+  }, 5000);
+}
+
+async function installUpdate() {
+  if (!pendingUpdate) return { status: 'error' };
+  if (PORTABLE_DIR) {
+    // Version portable : pas d'installateur, on ouvre la page de la nouvelle version.
+    await shell.openExternal(updates.RELEASES_PAGE);
+    return { status: 'portable' };
+  }
+  let file;
+  try {
+    file = await updates.downloadInstaller(pendingUpdate, {
+      dir: path.join(app.getPath('temp'), 'renbook-mise-a-jour'),
+      fetchImpl: (url, options) => net.fetch(url, options),
+      onProgress: (progress) => send('updates:progress', { progress })
+    });
+  } catch (error) {
+    return { status: error.message === 'checksum' ? 'checksum' : 'error' };
+  }
+  // Installation silencieuse au même endroit, puis Renbook Player redémarre tout seul.
+  spawn(file, ['/S', '--force-run'], { detached: true, stdio: 'ignore', windowsHide: false }).unref();
+  setTimeout(() => { if (mainWindow) mainWindow.close(); }, 500);
+  return { status: 'installing' };
+}
+
+function readAppFile(name) {
+  const candidates = [path.join(app.getAppPath(), name), path.join(__dirname, '..', '..', name)];
+  for (const file of candidates) {
+    try { return fs.readFileSync(file, 'utf8'); } catch { /* essai suivant */ }
+  }
+  return '';
+}
+
+// --- Sauvegarde et restauration -----------------------------------------------------
+let pendingRestore = null;
+
+async function backupData() {
+  const date = new Date().toISOString().slice(0, 10);
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: t('backup.saveTitle'),
+    defaultPath: path.join(app.getPath('documents'), `${t('backup.fileName')} ${date}.renbook`),
+    filters: [{ name: t('backup.filter'), extensions: ['renbook'] }]
+  });
+  if (result.canceled || !result.filePath) return { status: 'canceled' };
+  try {
+    const summary = await backup.createBackup(result.filePath, { library, userData: app.getPath('userData'), version: app.getVersion() });
+    return { status: 'ok', file: path.basename(result.filePath), ...summary };
+  } catch {
+    return { status: 'error' };
+  }
+}
+
+async function chooseRestore() {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: t('backup.openTitle'), properties: ['openFile'],
+    filters: [{ name: t('backup.filter'), extensions: ['renbook'] }]
+  });
+  if (result.canceled || !result.filePaths.length) return { status: 'canceled' };
+  try {
+    pendingRestore = backup.readBackup(result.filePaths[0], path.join(app.getPath('temp'), 'renbook-restauration'));
+    return { status: 'ready', books: pendingRestore.books, created: pendingRestore.manifest.created, version: pendingRestore.manifest.version };
+  } catch (error) {
+    return { status: error.message === 'newer' ? 'newer' : 'invalid' };
+  }
+}
+
+async function applyRestore() {
+  if (!pendingRestore) return { status: 'error' };
+  library.close();
+  await backup.applyBackup(pendingRestore, app.getPath('userData'));
+  pendingRestore = null;
+  // Redémarrage : tout est relu depuis les données restaurées.
+  closeConfirmed = true;
+  app.relaunch();
+  app.exit(0);
+  return { status: 'ok' };
+}
+
 function registerIpc() {
   ipcMain.handle('app:get-state', () => interfaceState());
   ipcMain.handle('settings:update', (_event, changes) => updateSettings(changes));
@@ -496,6 +597,13 @@ function registerIpc() {
     }));
   });
   ipcMain.handle('convert:cancel', () => { if (conversion) conversion.controller.abort(); return true; });
+  ipcMain.handle('updates:check', () => checkForUpdates());
+  ipcMain.handle('updates:install', () => installUpdate());
+  ipcMain.handle('updates:skip', (_event, version) => { settings.update({ skippedVersion: String(version) }); return true; });
+  ipcMain.handle('app:whats-new', () => readAppFile('CHANGELOG.md'));
+  ipcMain.handle('data:backup', () => backupData());
+  ipcMain.handle('data:restore-choose', () => chooseRestore());
+  ipcMain.handle('data:restore-apply', () => applyRestore());
   ipcMain.handle('window:fullscreen', (_event, on) => {
     if (mainWindow) mainWindow.setFullScreen(Boolean(on));
     return Boolean(mainWindow && mainWindow.isFullScreen());
@@ -553,6 +661,7 @@ function createWindow() {
     applyZoom();
     mainWindow.show();
     completeMetadata();
+    checkUpdatesAtStartup();
   });
   mainWindow.on('close', (event) => {
     if (closeConfirmed) return;
@@ -569,6 +678,9 @@ function createWindow() {
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 }
 
+// Version portable : les données restent dans un dossier à côté du programme.
+const PORTABLE_DIR = process.env.PORTABLE_EXECUTABLE_DIR || null;
+if (PORTABLE_DIR) app.setPath('userData', path.join(PORTABLE_DIR, 'Renbook Player - données'));
 // Dossier de données de remplacement, utilisé uniquement par les tests automatiques.
 if (process.env.RENBOOK_USER_DATA) app.setPath('userData', process.env.RENBOOK_USER_DATA);
 

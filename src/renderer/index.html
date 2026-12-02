@@ -421,6 +421,35 @@
     </div>
   </dialog>
 
+  <!-- Mise à jour disponible. -->
+  <dialog id="update-dialog" aria-labelledby="update-title" aria-describedby="update-summary">
+    <form method="dialog">
+      <h2 id="update-title" data-i18n="update.title">Mise à jour disponible</h2>
+      <p id="update-summary"></p>
+      <label for="update-notes" data-i18n="update.notes">Nouveautés</label>
+      <textarea id="update-notes" rows="8" readonly class="prose"></textarea>
+      <progress id="update-progress" max="100" value="0" aria-labelledby="update-progress-text" hidden></progress>
+      <p id="update-progress-text" class="hint"></p>
+      <div class="dialog-buttons" id="update-buttons">
+        <button type="button" id="update-install" data-i18n="update.install">Télécharger et installer</button>
+        <button type="submit" value="later" data-i18n="update.later">Plus tard</button>
+        <button type="submit" value="skip" data-i18n="update.skip">Ignorer cette version</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Texte à lire (nouveautés de la version). -->
+  <dialog id="text-dialog" aria-labelledby="text-dialog-title">
+    <form method="dialog">
+      <h2 id="text-dialog-title"></h2>
+      <label for="text-dialog-content" id="text-dialog-label" class="visually-hidden"></label>
+      <textarea id="text-dialog-content" rows="18" readonly class="prose"></textarea>
+      <div class="dialog-buttons">
+        <button type="submit" data-i18n="dialog.close">Fermer</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Raccourcis clavier. -->
   <dialog id="shortcuts-dialog" aria-labelledby="shortcuts-title" aria-describedby="shortcuts-hint">
     <form method="dialog">
