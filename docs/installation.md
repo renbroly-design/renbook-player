@@ -2,7 +2,7 @@
 
 Deux fichiers sont proposés :
 
-- **Renbook-Player-Setup** : l'installateur, à utiliser dans la plupart des cas. Il crée les raccourcis du menu Démarrer et du Bureau, et les mises à jour s'installent ensuite toutes seules depuis le menu Aide.
+- **Renbook-Player-Setup** : l'installateur, à utiliser dans la plupart des cas. Il crée les raccourcis du menu Démarrer et du Bureau, et les mises à jour s'installent ensuite toutes seules depuis le menu Aide. Il ajoute aussi Renbook Player à « Ouvrir avec » pour les livres audio et texte : dans l'Explorateur, touche Applications (ou Maj+F10) sur un livre, puis « Ouvrir avec ». Pour en faire le programme par défaut d'un format, choisissez Renbook Player et cochez « Toujours utiliser cette application ».
 - **Renbook-Player-Portable** : la version portable, sans installation. Elle garde ses données dans un dossier « Renbook Player - données » placé à côté du programme, par exemple sur une clé USB.
 
 ### Avertissement de Windows SmartScreen

@@ -3,6 +3,7 @@
 ## Version 1.1.2
 
 - **Espace met en lecture ou en pause, partout** : dans la bibliothèque, sur la position, le volume, la vitesse ou dans le texte du livre. Sur un bouton, une case à cocher, une liste déroulante ou un champ de saisie, Espace garde son rôle habituel. Ce raccourci remplace Ctrl+P.
+- **Ouvrir un livre depuis l'Explorateur de Windows** : Renbook Player apparaît désormais dans « Ouvrir avec » pour tous les formats audio et texte pris en charge (M4B, MP3, EPUB, PDF, TXT…), ainsi que dans Paramètres de Windows > Applications par défaut. Le livre ouvert ainsi est ajouté à la bibliothèque (lien, sans doublon) puis ouvert directement ; un livre audio démarre aussitôt. Renbook Player ne devient jamais le programme par défaut d'un format sans votre accord. Cette inscription est faite par l'installateur, pas par la version portable.
 
 ## Version 1.1.1
 

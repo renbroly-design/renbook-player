@@ -58,6 +58,7 @@ Chaque dépendance est listée dans `THIRD_PARTY_NOTICES`.
 - **Filtres** : En cours, Terminés, Non lus, Audio, Texte.
 - **Progression** affichée et annoncée en pourcentage pour chaque livre.
 - Import par glisser-déposer en plus des menus.
+- **Ouverture depuis Windows** : l'installateur inscrit Renbook Player dans « Ouvrir avec » pour chaque format pris en charge (et dans Applications par défaut), sans jamais en faire le programme par défaut. Un livre ouvert ainsi est ajouté à la bibliothèque (lien, sans doublon) puis ouvert ; s'il tourne déjà, c'est la fenêtre existante qui l'ouvre.
 
 ## 6. Lecteur audio
 

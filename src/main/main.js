@@ -513,6 +513,13 @@ function registerIpc() {
   ipcMain.handle('library:update-metadata', (_event, id, fields) => publicBook(library.updateMetadata(Number(id), fields || {})));
   ipcMain.handle('library:reread-metadata', async (_event, id) => publicBook(await library.rereadMetadata(Number(id))));
   ipcMain.handle('library:import', (_event, kind) => chooseAndImport(String(kind)));
+  // L'interface est prête : elle récupère les fichiers transmis par Windows au lancement.
+  ipcMain.handle('app:take-opened-files', async () => {
+    rendererReady = true;
+    const files = pendingOpen;
+    pendingOpen = [];
+    return files.length ? openFromSystem(files) : null;
+  });
   // Glisser-déposer : chemins de fichiers déposés par l'utilisateur dans la fenêtre.
   ipcMain.handle('library:import-paths', (_event, paths) => {
     const list = Array.isArray(paths) ? paths.filter((p) => typeof p === 'string' && path.isAbsolute(p)) : [];
@@ -687,10 +694,31 @@ if (PORTABLE_DIR) app.setPath('userData', path.join(PORTABLE_DIR, 'Renbook Playe
 // Dossier de données de remplacement, utilisé uniquement par les tests automatiques.
 if (process.env.RENBOOK_USER_DATA) app.setPath('userData', process.env.RENBOOK_USER_DATA);
 
+// --- Fichiers ouverts depuis Windows (double-clic, « Ouvrir avec ») -----------------
+// Seuls les chemins absolus de livres pris en charge sont retenus : jamais d'option ni d'URL.
+function filesFromArgs(argv) {
+  const supported = new Set([...AUDIO_EXTENSIONS, ...TEXT_EXTENSIONS]);
+  return (argv || []).slice(1).filter((arg) => typeof arg === 'string' && !arg.startsWith('-')
+    && path.isAbsolute(arg) && supported.has(path.extname(arg).toLowerCase()) && fs.existsSync(arg));
+}
+
+let pendingOpen = filesFromArgs(process.argv);
+let rendererReady = false;
+
+function openFromSystem(files) {
+  return library.importPaths([...new Set(files)]);
+}
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
-  app.on('second-instance', () => {
+  // Fichier ouvert depuis l'Explorateur (« Ouvrir avec ») alors que le logiciel tourne déjà.
+  app.on('second-instance', (_event, argv) => {
+    const files = filesFromArgs(argv);
+    if (files.length) {
+      if (rendererReady && mainWindow) openFromSystem(files).then((report) => send('app:open-files', report));
+      else pendingOpen.push(...files);
+    }
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
