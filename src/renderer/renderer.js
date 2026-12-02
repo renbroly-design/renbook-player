@@ -10,7 +10,7 @@
 
   // Raccourcis présentés dans Aide > Raccourcis clavier. Les éléments « key.* » sont traduits.
   const SHORTCUTS = [
-    ['shortcut.playPause', ['key.space', 'shortcut.inPlayer', 'shortcut.or', 'Ctrl+P']],
+    ['shortcut.playPause', ['key.space']],
     ['shortcut.rewind', ['Ctrl+', 'key.left']],
     ['shortcut.forward', ['Ctrl+', 'key.right']],
     ['shortcut.previousChapter', ['Ctrl+', 'key.pageUp']],
@@ -2390,6 +2390,16 @@
     return el instanceof HTMLInputElement && ['text', 'search'].includes(el.type);
   }
 
+  // Commandes où Espace a déjà un rôle natif : on le leur laisse.
+  function usesSpace(el) {
+    if (!(el instanceof Element)) return false;
+    if (isTextField(el) || el.isContentEditable) return true;
+    if (el instanceof HTMLButtonElement || el instanceof HTMLAnchorElement || el.tagName === 'SUMMARY') return true;
+    if (el instanceof HTMLSelectElement) return !el.multiple && el.size <= 1; // liste déroulante : Espace l'ouvre
+    if (el instanceof HTMLInputElement) return !['range'].includes(el.type); // curseurs : Espace libre
+    return false;
+  }
+
   function onKeyDown(event) {
     if (isDialogOpen()) return;
     if (event.key === 'Escape' && textView.fullscreen) {
@@ -2403,8 +2413,10 @@
       runCommand(event.key === 'ArrowLeft' ? 'rewind' : 'forward');
       return;
     }
-    // Espace dans le lecteur, quand le focus n'est pas sur une commande qui l'utilise déjà.
-    if (event.key === ' ' && !event.ctrlKey && !event.altKey && event.target === $('region-player')) {
+    // Espace : lecture / pause partout, sauf sur une commande qui l'utilise déjà
+    // (bouton, case à cocher, liste déroulante, champ de saisie).
+    const noModifier = !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey;
+    if (event.key === ' ' && noModifier && !event.repeat && !usesSpace(event.target)) {
       event.preventDefault();
       runCommand('play-pause');
     }

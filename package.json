@@ -1,7 +1,7 @@
 {
   "name": "renbook-player",
   "productName": "Renbook Player",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Lecteur de livres audio et de livres texte, accessible avec NVDA",
   "main": "src/main/main.js",
   "private": true,

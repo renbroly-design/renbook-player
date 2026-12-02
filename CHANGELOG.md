@@ -1,5 +1,9 @@
 # Nouveautés de Renbook Player
 
+## Version 1.1.2
+
+- **Espace met en lecture ou en pause, partout** : dans la bibliothèque, sur la position, le volume, la vitesse ou dans le texte du livre. Sur un bouton, une case à cocher, une liste déroulante ou un champ de saisie, Espace garde son rôle habituel. Ce raccourci remplace Ctrl+P.
+
 ## Version 1.1.1
 
 - **Lecture plus tranquille avec NVDA ou JAWS** : le lecteur d'écran n'annonce plus chaque nouveau chapitre pendant l'écoute, ce qui couvrait le livre. Ctrl+I donne toujours le chapitre en cours à la demande. Les annonces peuvent être réactivées dans les Paramètres (« Annoncer chaque nouveau chapitre pendant l'écoute »).
