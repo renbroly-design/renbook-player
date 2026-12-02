@@ -164,7 +164,9 @@ const MIGRATIONS = [
       created_at INTEGER NOT NULL
     );
     CREATE INDEX bookmarks_book ON bookmarks (book_id, position);
-  `)
+  `),
+  // 5 : silences de chaque fichier (saut des silences), analysés une fois.
+  (db) => db.exec('ALTER TABLE book_files ADD COLUMN silences TEXT;')
 ];
 
 const MAX_BOOKMARK_TITLE = 300;
@@ -499,6 +501,16 @@ class Library {
     const total = files.reduce((sum, f) => sum + (f.duration || 0), 0);
     if (book.duration !== total) this.db.prepare('UPDATE books SET duration = ? WHERE id = ?').run(total, id);
     return { book: { ...book, duration: total }, files };
+  }
+
+  // Silences d'un fichier du livre : analysés une seule fois (detect(file) → [[début, fin]]), puis gardés.
+  async fileSilences(bookId, index, detect) {
+    const row = this.db.prepare('SELECT path, silences FROM book_files WHERE book_id = ? AND position = ?').get(bookId, index);
+    if (!row) return null;
+    if (row.silences) return JSON.parse(row.silences);
+    const silences = await detect(row.path);
+    this.db.prepare('UPDATE book_files SET silences = ? WHERE book_id = ? AND position = ?').run(JSON.stringify(silences), bookId, index);
+    return silences;
   }
 
   // Livre texte : sa « durée » est son nombre de blocs (titres et paragraphes).

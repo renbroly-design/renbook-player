@@ -79,6 +79,18 @@
     return Math.max(0, position - seconds);
   }
 
+  // Saut des silences : dans un silence assez long, on va presque à sa fin. On garde une courte marge
+  // de chaque côté, pour que la phrase ne soit pas coupée. Renvoie la nouvelle position, ou null.
+  function silenceSkipTarget(time, silences, { margin = 0.3, min = 1 } = {}) {
+    if (!Array.isArray(silences)) return null;
+    for (const [start, end] of silences) {
+      if (end - start < min) continue;
+      if (time >= start + margin && time < end - margin - 0.05) return end - margin;
+      if (start > time) break;
+    }
+    return null;
+  }
+
   // Découpe en heures, minutes, secondes (arrondi à la seconde).
   function parts(totalSeconds) {
     const s = Math.max(0, Math.round(Number(totalSeconds) || 0));
@@ -92,5 +104,5 @@
     return hours ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${minutes}:${pad(seconds)}`;
   }
 
-  return { build, clamp, locate, chapterAt, previousChapterStart, nextChapterStart, autoRewind, parts, clock };
+  return { build, clamp, locate, chapterAt, previousChapterStart, nextChapterStart, autoRewind, silenceSkipTarget, parts, clock };
 }));

@@ -176,6 +176,11 @@
         <label for="settings-normalize" data-i18n="settings.normalize">Normaliser le volume (voix plus régulière)</label>
       </div>
       <div class="checkbox">
+        <input type="checkbox" id="settings-skip-silence" name="skipSilence" aria-describedby="skip-silence-hint">
+        <label for="settings-skip-silence" data-i18n="settings.skipSilence">Sauter les silences de plus d'une seconde</label>
+      </div>
+      <p id="skip-silence-hint" class="hint" data-i18n="settings.skipSilenceHint">La voix n'est pas modifiée : les longs silences sont simplement passés. Chaque fichier est analysé une fois, au début de sa lecture.</p>
+      <div class="checkbox">
         <input type="checkbox" id="settings-resume" name="resumeLastBook">
         <label for="settings-resume" data-i18n="settings.resumeLastBook">Rouvrir le dernier livre au démarrage</label>
       </div>

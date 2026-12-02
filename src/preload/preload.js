@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('renbook', {
   onLibraryChanged: (callback) => subscribe('library:changed', callback),
   relocateBook: (id) => ipcRenderer.invoke('library:relocate', id),
   openBook: (id) => ipcRenderer.invoke('player:open', id),
+  silences: (bookId, index) => ipcRenderer.invoke('player:silences', bookId, index),
   savePlayback: (state) => ipcRenderer.invoke('player:save', state),
   listBookmarks: (bookId) => ipcRenderer.invoke('bookmarks:list', bookId),
   addBookmark: (bookId, data) => ipcRenderer.invoke('bookmarks:add', bookId, data),

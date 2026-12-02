@@ -1,5 +1,9 @@
 # Nouveautés de Renbook Player
 
+## Version 1.1.0
+
+- **Saut des silences** (Paramètres) : les silences de plus d'une seconde des livres audio sont passés automatiquement, sans modifier la voix. Chaque fichier est analysé une seule fois, au début de sa lecture, et le résultat est gardé.
+
 ## Version 1.0.0
 
 Première version complète de Renbook Player, lecteur de livres audio et de livres texte pour Windows, entièrement utilisable avec NVDA.

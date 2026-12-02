@@ -159,7 +159,8 @@
     lastSave: 0,
     chapterIndex: -1,
     seeking: false,
-    outputs: null
+    outputs: null,
+    silences: new Map() // fichier → silences détectés (saut des silences)
   };
 
   function currentVolume() { return currentBook ? player.volume : (settings.volume ?? 100); }
@@ -223,8 +224,19 @@
     });
   }
 
+  // Silences du fichier, analysés en arrière-plan la première fois (puis gardés dans la base).
+  function requestSilences(index) {
+    if (!settings.skipSilence || !currentBook || currentBook.kind !== 'audio' || player.silences.has(index)) return;
+    const bookId = currentBook.id;
+    player.silences.set(index, null);
+    api.silences(bookId, index).then((list) => {
+      if (currentBook && currentBook.id === bookId) player.silences.set(index, list || []);
+    });
+  }
+
   async function loadFile(index, offset) {
     player.fileIndex = index;
+    requestSilences(index);
     audio.src = player.files[index].url;
     await once(audio, 'loadedmetadata');
     applySpeed();
@@ -385,6 +397,7 @@
     currentBook = result.book;
     renderJumpButtons();
     player.files = result.files;
+    player.silences = new Map();
     player.timeline = T.build(result.files);
     player.volume = currentBook.volume ?? settings.volume ?? 100;
     player.speed = currentBook.speed ?? settings.speed ?? 1;
@@ -525,6 +538,11 @@
 
   function onTimeUpdate() {
     if (!player.timeline || player.seeking || isText()) return;
+    // Saut des silences : on passe directement à la fin d'un long silence, sans toucher à la voix.
+    if (settings.skipSilence && !audio.paused) {
+      const target = T.silenceSkipTarget(audio.currentTime, player.silences.get(player.fileIndex));
+      if (target !== null) audio.currentTime = target;
+    }
     renderPosition();
     // Changement de chapitre pendant l'écoute : annoncé une fois.
     const index = T.chapterAt(absolutePosition(), player.timeline);
@@ -2242,6 +2260,7 @@
     form.elements.checkUpdatesAtStartup.checked = settings.checkUpdatesAtStartup;
     form.elements.autoRewindSeconds.value = String(settings.autoRewindSeconds);
     form.elements.normalize.checked = settings.normalize;
+    form.elements.skipSilence.checked = settings.skipSilence;
     form.elements.resumeLastBook.checked = settings.resumeLastBook;
     $('settings-dialog').showModal();
   }
@@ -2256,10 +2275,12 @@
       checkUpdatesAtStartup: form.elements.checkUpdatesAtStartup.checked,
       autoRewindSeconds: Number(form.elements.autoRewindSeconds.value),
       normalize: form.elements.normalize.checked,
+      skipSilence: form.elements.skipSilence.checked,
       resumeLastBook: form.elements.resumeLastBook.checked
     });
     applyState(state);
     connectGraph();
+    if (player.fileIndex >= 0) requestSilences(player.fileIndex);
     announce(t('settings.saved'));
   }
 
