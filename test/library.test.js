@@ -382,3 +382,23 @@ test('signets conservés quand le livre est relocalisé', async () => {
   assert.deepEqual(lib.bookmarks(id).map((b) => b.title), ['Repère']);
   lib.close();
 });
+
+test('silences d\'un fichier : analysés une seule fois, oubliés si le livre est relocalisé', async () => {
+  const dir = tempDir();
+  const file = write(path.join(dir, 'a', 'Livre.mp3'), 'son');
+  const lib = newLibrary(dir);
+  const { added: [{ id }] } = await lib.importPaths([file]);
+  let calls = 0;
+  const detect = async () => { calls++; return [[1, 3]]; };
+  assert.deepEqual(await lib.fileSilences(id, 0, detect), [[1, 3]]);
+  assert.deepEqual(await lib.fileSilences(id, 0, detect), [[1, 3]]);
+  assert.equal(calls, 1);
+  assert.equal(await lib.fileSilences(id, 5, detect), null);
+  const moved = path.join(dir, 'b', 'Livre.mp3');
+  fs.mkdirSync(path.dirname(moved));
+  fs.renameSync(file, moved);
+  await lib.relocate(id, moved);
+  await lib.fileSilences(id, 0, detect);
+  assert.equal(calls, 2);
+  lib.close();
+});

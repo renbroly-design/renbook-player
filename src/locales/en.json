@@ -483,5 +483,7 @@
   "backup.restoreQuestion.one": "Restore the backup of {date} ({count} book)? The current library, positions, bookmarks, notes and settings will be replaced. Renbook Player will restart.",
   "backup.restoreQuestion.other": "Restore the backup of {date} ({count} books)? The current library, positions, bookmarks, notes and settings will be replaced. Renbook Player will restart.",
   "backup.restoreConfirm": "Restore",
-  "backup.restoring": "Restoring, Renbook Player is restarting…"
+  "backup.restoring": "Restoring, Renbook Player is restarting…",
+  "settings.skipSilence": "Skip silences longer than one second",
+  "settings.skipSilenceHint": "The voice is not changed: long silences are simply skipped. Each file is analysed once, when it starts playing."
 }

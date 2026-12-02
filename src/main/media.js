@@ -111,6 +111,40 @@ function convertToAac(input, output, duration, onProgress = () => {}) {
   });
 }
 
+// Silences d'un fichier audio (pour les sauter pendant la lecture) : [[début, fin], …] en secondes.
+// noise : niveau en dessous duquel on considère qu'il y a silence ; min : durée minimale.
+function detectSilences(file, { noise = -40, min = 1 } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(toolPath('ffmpeg'), [
+      '-hide_banner', '-nostats', '-loglevel', 'info', '-i', file,
+      '-vn', '-af', `silencedetect=noise=${noise}dB:d=${min}`, '-f', 'null', '-'
+    ], { windowsHide: true });
+    let log = '';
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk) => { log += chunk; });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      if (code !== 0) return reject(new Error('ffmpeg'));
+      resolve(parseSilences(log));
+    });
+  });
+}
+
+function parseSilences(log) {
+  const silences = [];
+  let start = null;
+  for (const line of String(log).split(/\r?\n/)) {
+    const begin = /silence_start:\s*(-?[\d.]+)/.exec(line);
+    if (begin) start = Math.max(0, Number(begin[1]));
+    const end = /silence_end:\s*([\d.]+)/.exec(line);
+    if (end && start !== null) {
+      silences.push([Math.round(start * 1000) / 1000, Math.round(Number(end[1]) * 1000) / 1000]);
+      start = null;
+    }
+  }
+  return silences;
+}
+
 // Fichier lisible pour un fichier d'origine : lui-même, ou sa conversion en cache (réutilisée ensuite).
 async function playableFile(file, cacheDir, duration, onProgress) {
   if (!needsConversion(file)) return file;
@@ -122,4 +156,4 @@ async function playableFile(file, cacheDir, duration, onProgress) {
   return convertToAac(file, output, duration, onProgress);
 }
 
-module.exports = { probe, parseProbe, playableFile, needsConversion, mimeType, toolPath, NATIVE_EXTENSIONS };
+module.exports = { probe, parseProbe, playableFile, needsConversion, mimeType, toolPath, detectSilences, parseSilences, NATIVE_EXTENSIONS };

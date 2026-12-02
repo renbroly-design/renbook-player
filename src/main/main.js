@@ -524,6 +524,9 @@ function registerIpc() {
   });
   ipcMain.handle('player:open', (_event, id) => openBook(id));
   ipcMain.handle('text:open', (_event, id) => openTextBook(id));
+  ipcMain.handle('player:silences', async (_event, bookId, index) => {
+    try { return await library.fileSilences(Number(bookId), Number(index), (file) => media.detectSilences(file)); } catch { return []; }
+  });
   // OCR : l'interface dessine chaque page du PDF (pdf.js), le système la reconnaît.
   ipcMain.handle('ocr:pdf-data', async (_event, id) => {
     const book = library.get(Number(id));

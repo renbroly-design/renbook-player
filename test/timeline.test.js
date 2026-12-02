@@ -75,3 +75,14 @@ test('affichage des durées', () => {
   assert.equal(T.clock(3903), '1:05:03');
   assert.deepEqual(T.parts(3903.4), { hours: 1, minutes: 5, seconds: 3 });
 });
+
+test('saut des silences : seulement les longs silences, avec une marge', () => {
+  const silences = [[2, 2.5], [10, 14], [30, 31.2]];
+  assert.equal(T.silenceSkipTarget(5, silences), null, 'pas dans un silence');
+  assert.equal(T.silenceSkipTarget(2.2, silences), null, 'silence trop court');
+  assert.equal(T.silenceSkipTarget(10.1, silences), null, 'début du silence gardé');
+  assert.equal(T.silenceSkipTarget(10.5, silences), 13.7);
+  assert.equal(T.silenceSkipTarget(13.8, silences), null, 'déjà en fin de silence');
+  assert.equal(T.silenceSkipTarget(30.4, silences), 30.9);
+  assert.equal(T.silenceSkipTarget(1, null), null);
+});

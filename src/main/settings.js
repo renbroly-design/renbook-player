@@ -27,6 +27,7 @@ const DEFAULTS = Object.freeze({
   librarySort: 'title',
   autoRewindSeconds: 10, // recul automatique après une pause de plus de 5 minutes (0 = désactivé)
   normalize: false, // normalisation du volume
+  skipSilence: false, // saut des silences de plus d'une seconde
   resumeLastBook: true, // rouvrir le dernier livre au démarrage (sans lancer la lecture)
   lastBookId: null,
   sleepMode: 'minutes', // dernier réglage de la minuterie (elle n'est jamais active au démarrage)
@@ -54,6 +55,7 @@ function sanitize(raw) {
     if (LIBRARY_SORTS.includes(raw.librarySort)) s.librarySort = raw.librarySort;
     if (AUTO_REWIND_SECONDS.includes(raw.autoRewindSeconds)) s.autoRewindSeconds = raw.autoRewindSeconds;
     if (typeof raw.normalize === 'boolean') s.normalize = raw.normalize;
+    if (typeof raw.skipSilence === 'boolean') s.skipSilence = raw.skipSilence;
     if (typeof raw.resumeLastBook === 'boolean') s.resumeLastBook = raw.resumeLastBook;
     if (raw.skippedVersion === null || (typeof raw.skippedVersion === 'string' && /^\d+\.\d+\.\d+$/.test(raw.skippedVersion))) s.skippedVersion = raw.skippedVersion;
     if (raw.ttsVoice === null || VOICES.some((v) => v.id === raw.ttsVoice)) s.ttsVoice = raw.ttsVoice;
