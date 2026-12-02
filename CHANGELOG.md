@@ -1,0 +1,47 @@
+# Nouveautés de Renbook Player
+
+## Version 1.0.0
+
+Première version complète de Renbook Player, lecteur de livres audio et de livres texte pour Windows, entièrement utilisable avec NVDA.
+
+### Bibliothèque
+- Import de livres audio (fichiers ou dossiers de MP3) et de livres texte, par le menu Fichier, Ctrl+O ou glisser-déposer.
+- Chaque livre est un lien vers son fichier d'origine : rien n'est copié.
+- Aucun doublon : même fichier, même contenu ailleurs ou même ISBN.
+- Livres déplacés retrouvés avec « Localiser le fichier », ou automatiquement en les réimportant.
+- Recherche sans accents, filtres (en cours, terminés, non lus, audio, texte) et tris.
+
+### Lecteur audio
+- Tous les formats courants ; les formats rares (WMA, AIFF…) sont préparés une seule fois.
+- Chapitres des fichiers M4B et MP3, ou un chapitre par fichier d'un dossier.
+- Reculer et avancer (10, 15, 30 ou 60 secondes), chapitres précédent et suivant, liste des chapitres, curseur de position.
+- Volume jusqu'à 150 %, vitesse de 0,5× à 3× sans voix aiguë, normalisation du volume en option.
+- Ctrl+I annonce le chapitre, le temps écoulé et le temps restant.
+- Mémoire de lecture, volume et vitesse par livre, reprise du dernier livre au démarrage.
+- Recul automatique après une longue pause, pause quand le casque est débranché, touches multimédia.
+
+### Métadonnées
+- Titre, auteur, narrateur, série, éditeur, année, langue, genre, description, ISBN et couverture lus dans les fichiers.
+- Modification à la main, jamais écrasée ensuite ; relecture depuis le fichier.
+
+### Signets, notes, minuterie
+- Ctrl+B ajoute un signet, Ctrl+Maj+B une note, Ctrl+K ouvre la liste ; export des notes en fichier texte.
+- Minuterie de sommeil (Ctrl+T) désactivée par défaut : durée choisie ou fin du chapitre, avec baisse progressive du son.
+
+### Livres texte
+- EPUB, PDF, TXT, DOCX, ODT, RTF, HTML, Markdown, FB2, MOBI et AZW3 (sans DRM).
+- PDF scannés lus grâce à la reconnaissance de texte de Windows.
+- Fenêtre de texte lisible par NVDA, navigation par paragraphe, zoom, fenêtre agrandie et plein écran (F11).
+
+### Lecture à voix haute
+- Voix françaises de Piper, gratuites et hors ligne, téléchargées à la demande avec aperçu.
+- Mêmes commandes que pour un livre audio ; passage lu surligné et suivi à l'écran.
+
+### Conversion
+- Livre audio en plusieurs fichiers vers un seul M4B, avec chapitres, informations et couverture.
+- Livre texte vers livre audio M4B lu par la voix Piper.
+
+### Mises à jour et données
+- Recherche des mises à jour au démarrage (désactivable) et dans le menu Aide, installation vérifiée.
+- Sauvegarde et restauration de la bibliothèque, des positions, des signets, des notes et des paramètres.
+- Version portable, qui garde ses données dans son propre dossier.

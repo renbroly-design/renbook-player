@@ -32,7 +32,8 @@ const DEFAULTS = Object.freeze({
   sleepMode: 'minutes', // dernier réglage de la minuterie (elle n'est jamais active au démarrage)
   sleepMinutes: 30,
   textZoom: 100, // taille du texte des livres texte, en pourcentage
-  ttsVoice: null // voix de lecture choisie (identifiant du catalogue), null = pas encore choisie
+  ttsVoice: null, // voix de lecture choisie (identifiant du catalogue), null = pas encore choisie
+  skippedVersion: null // version proposée que l'utilisateur a choisi d'ignorer
 });
 
 function roundSpeed(value) {
@@ -54,6 +55,7 @@ function sanitize(raw) {
     if (AUTO_REWIND_SECONDS.includes(raw.autoRewindSeconds)) s.autoRewindSeconds = raw.autoRewindSeconds;
     if (typeof raw.normalize === 'boolean') s.normalize = raw.normalize;
     if (typeof raw.resumeLastBook === 'boolean') s.resumeLastBook = raw.resumeLastBook;
+    if (raw.skippedVersion === null || (typeof raw.skippedVersion === 'string' && /^\d+\.\d+\.\d+$/.test(raw.skippedVersion))) s.skippedVersion = raw.skippedVersion;
     if (raw.ttsVoice === null || VOICES.some((v) => v.id === raw.ttsVoice)) s.ttsVoice = raw.ttsVoice;
     if (Number.isInteger(raw.textZoom) && raw.textZoom >= 50 && raw.textZoom <= 400) s.textZoom = raw.textZoom;
     if (raw.sleepMode === 'minutes' || raw.sleepMode === 'chapter') s.sleepMode = raw.sleepMode;
