@@ -222,7 +222,7 @@
   "player.playError": "La lecture n'a pas pu démarrer.",
   "player.startPlaying": "Lecture de « {title} ». {chapter}.",
   "player.resumePlaying": "Reprise de « {title} ». {chapter}, position dans le chapitre : {time}.",
-  "player.readyToResume": "Prêt à reprendre « {title} ». {chapter}, position dans le chapitre : {time}. Espace pour lancer la lecture.",
+  "player.readyToResume": "Prêt à reprendre « {title} ». {chapter}, position dans le chapitre : {time}. Espace ou Ctrl+P pour lancer la lecture.",
   "player.atStart": "Début du livre.",
   "player.atEnd": "Vous êtes à la fin du livre.",
   "player.lastChapter": "C'est le dernier chapitre.",

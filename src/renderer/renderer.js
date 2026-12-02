@@ -10,7 +10,7 @@
 
   // Raccourcis présentés dans Aide > Raccourcis clavier. Les éléments « key.* » sont traduits.
   const SHORTCUTS = [
-    ['shortcut.playPause', ['key.space']],
+    ['shortcut.playPause', ['key.space', ' / ', 'Ctrl+P']],
     ['shortcut.rewind', ['Ctrl+', 'key.left']],
     ['shortcut.forward', ['Ctrl+', 'key.right']],
     ['shortcut.previousChapter', ['Ctrl+', 'key.pageUp']],
@@ -1371,8 +1371,21 @@
   let updateInfo = null;
   let updateStep = -1;
 
+  // Une mise à jour trouvée pendant qu'une autre fenêtre est ouverte attend sa fermeture.
+  let deferredUpdate = null;
+  document.addEventListener('close', (event) => {
+    if (!deferredUpdate || event.target.id === 'update-dialog') return;
+    setTimeout(() => {
+      if (!deferredUpdate || isDialogOpen()) return;
+      const info = deferredUpdate;
+      deferredUpdate = null;
+      showUpdate(info);
+    }, 500);
+  }, true);
+
   function showUpdate(info) {
-    if (isDialogOpen()) return; // proposée plus tard, sans interrompre une autre fenêtre
+    if (isDialogOpen()) { deferredUpdate = info; return; } // sans interrompre une autre fenêtre
+    deferredUpdate = null;
     updateInfo = info;
     $('update-summary').textContent = t('update.summary', { version: info.version, current: info.current });
     $('update-notes').value = info.notes || t('update.noNotes');
