@@ -63,5 +63,7 @@ contextBridge.exposeInMainWorld('renbook', {
   onBeforeClose: (callback) => subscribe('app:before-close', callback),
   readyToClose: () => ipcRenderer.send('app:ready-to-close'),
   onCommand: (callback) => subscribe('app:command', callback),
+  takeOpenedFiles: () => ipcRenderer.invoke('app:take-opened-files'),
+  onOpenFiles: (callback) => subscribe('app:open-files', callback),
   onState: (callback) => subscribe('app:state', callback)
 });

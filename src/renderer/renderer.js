@@ -2320,8 +2320,48 @@
   async function onWelcomeClosed() {
     const chosen = $('welcome-form').elements.language.value;
     applyState(await api.updateSettings({ language: chosen }));
+    if (pendingSystemOpen) {
+      const report = pendingSystemOpen;
+      pendingSystemOpen = null;
+      await openFromSystem(report);
+      return;
+    }
     focusStart();
     announce(t('app.ready'));
+  }
+
+  // Livre ouvert depuis l'Explorateur de Windows : ajouté à la bibliothèque (lien, sans doublon)
+  // puis ouvert directement ; un livre audio démarre, comme dans tout lecteur.
+  let pendingSystemOpen = null;
+  async function openFromSystem(report) {
+    if (!report) return;
+    const id = report.added[0]?.id ?? report.relocated[0]?.id ?? report.duplicates[0]?.id;
+    if (id === undefined) {
+      await handleImportReport(report);
+      return;
+    }
+    if (isDialogOpen()) {
+      // Une fenêtre est ouverte : on ne l'interrompt pas, le livre attend dans la bibliothèque.
+      await refreshLibrary(id);
+      announce(importMessage(report));
+      return;
+    }
+    if ($('library-search').value || $('library-filter').value !== 'all') {
+      $('library-search').value = '';
+      $('library-filter').value = 'all';
+      await saveSettings({ libraryFilter: 'all' });
+    }
+    await refreshLibrary(id);
+    const book = books.find((b) => b.id === id);
+    if (!book || book.missing) {
+      focusStart();
+      announce(importMessage(report));
+      return;
+    }
+    if (book.kind === 'text') {
+      if (!(await openTextBook(book.id))) focusStart();
+    } else if (await openAudioBook(book.id, { play: true })) $('play-button').focus();
+    else focusStart();
   }
 
   function focusStart() {
@@ -2539,9 +2579,14 @@
     // Échap ne doit pas sauter le choix de langue au premier lancement.
     $('welcome-dialog').addEventListener('cancel', (event) => event.preventDefault());
 
+    api.onOpenFiles((report) => { openFromSystem(report); });
+    const opened = await api.takeOpenedFiles();
     if (settings.language === null) {
+      pendingSystemOpen = opened;
       $('welcome-form').elements.language.value = language;
       $('welcome-dialog').showModal();
+    } else if (opened) {
+      await openFromSystem(opened);
     } else if (settings.resumeLastBook && settings.lastBookId && books.some((b) => b.id === settings.lastBookId && !b.missing)) {
       // Reprise du dernier livre, sans lancer la lecture.
       const last = books.find((b) => b.id === settings.lastBookId);
