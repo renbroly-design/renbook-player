@@ -49,17 +49,19 @@ function readBackup(file, tmpDir) {
   if (!db) throw new Error('invalid');
   // La base doit s'ouvrir et contenir la bibliothèque.
   fs.mkdirSync(tmpDir, { recursive: true });
-  const probe = path.join(tmpDir, 'verification.db');
+  const probe = path.join(tmpDir, `verification-${process.pid}-${Date.now()}.db`);
   fs.writeFileSync(probe, db);
   let books;
+  let check = null;
   try {
-    const check = new DatabaseSync(probe, { readOnly: true });
+    check = new DatabaseSync(probe, { readOnly: true });
     books = check.prepare('SELECT COUNT(*) AS n FROM books').get().n;
-    check.close();
   } catch {
     throw new Error('invalid');
   } finally {
-    fs.rmSync(probe, { force: true });
+    // Toujours fermer la base avant de l'effacer (Windows refuse d'effacer un fichier ouvert).
+    try { if (check) check.close(); } catch { /* déjà fermée */ }
+    try { fs.rmSync(probe, { force: true, maxRetries: 3 }); } catch { /* fichier temporaire, sans importance */ }
   }
   const covers = [...zip.entries.keys()].filter((n) => n.startsWith('covers/') && COVER_NAME.test(n.slice(7)));
   return { manifest, books, db, settings: zip.read('settings.json'), covers: covers.map((n) => ({ name: n.slice(7), data: zip.read(n) })) };
