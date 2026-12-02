@@ -198,3 +198,17 @@ Une étape n'est commencée que lorsque la précédente est testée avec NVDA.
 7. Synthèse vocale Piper : choix des voix, aperçu, suivi de lecture.
 8. Conversion MP3 vers M4B et texte vers M4B.
 9. Mises à jour, sauvegarde et restauration, version portable, installateur.
+
+## 19. État de la réalisation (version 1.0.0, 2 décembre 2026)
+
+Les neuf étapes de l'ordre de construction sont réalisées et publiées (version 1.0.0 sur la page Releases).
+
+Choix faits pendant la réalisation :
+- Bibliothèque en SQLite par le module `node:sqlite` intégré à Electron (aucune dépendance à compiler).
+- Piper et ses voix ne sont pas inclus dans l'installateur : ils sont téléchargés à la demande depuis leurs pages officielles, avec empreintes vérifiées et licences affichées. Piper contient eSpeak NG (GPL v3), jamais distribué avec Renbook Player.
+- FFmpeg en version LGPL, ajouté par GitHub Actions avec refus automatique d'une version GPL.
+- Mise à jour installée en mode silencieux, puis redémarrage automatique ; la version portable ouvre la page de la nouvelle version.
+
+Reste à faire :
+- Saut des silences (section 6), laissé de côté pour ne pas déformer la voix.
+- Essais complets avec NVDA sur l'ordinateur de l'auteur et par d'autres testeurs.
