@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { Readable } = require('node:stream');
 const crypto = require('node:crypto');
-const { app, BrowserWindow, Menu, ipcMain, nativeTheme, dialog, session, protocol, net, shell } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, nativeTheme, dialog, session, protocol, net, shell, screen } = require('electron');
 const { spawn } = require('node:child_process');
 const { loadStrings, translate, languageFromLocale } = require('./i18n');
 const { SettingsStore, adoptInstallerLanguage } = require('./settings');
@@ -22,6 +22,7 @@ const backup = require('./backup');
 const { audioFilesIn, titleFromName, AUDIO_EXTENSIONS: AUDIO_EXT } = require('./library');
 
 let mainWindow = null;
+let textWindow = null; // texte du livre détaché dans sa propre fenêtre
 let settings = null;
 let library = null;
 let closeConfirmed = false;
@@ -73,7 +74,7 @@ function interfaceState() {
 }
 
 function applyZoom() {
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.setZoomLevel(settings.get().zoom);
+  for (const win of [mainWindow, textWindow]) if (win && !win.isDestroyed()) win.webContents.setZoomLevel(settings.get().zoom);
 }
 
 function changeZoom(delta) {
@@ -614,15 +615,28 @@ function registerIpc() {
   ipcMain.handle('data:backup', () => backupData());
   ipcMain.handle('data:restore-choose', () => chooseRestore());
   ipcMain.handle('data:restore-apply', () => applyRestore());
-  ipcMain.handle('window:fullscreen', (_event, on) => {
-    if (mainWindow) mainWindow.setFullScreen(Boolean(on));
-    return Boolean(mainWindow && mainWindow.isFullScreen());
+  // Plein écran du texte : celui de la fenêtre où il se trouve (principale ou détachée).
+  ipcMain.handle('window:fullscreen', (_event, on, which) => {
+    const target = which === 'text' && textWindow && !textWindow.isDestroyed() ? textWindow : mainWindow;
+    if (target) target.setFullScreen(Boolean(on));
+    return Boolean(target && target.isFullScreen());
   });
   ipcMain.handle('window:zoom', (_event, delta) => { changeZoom(Number(delta) || 0); return settings.get().zoom; });
   ipcMain.handle('bookmarks:list', (_event, bookId) => library.bookmarks(Number(bookId)));
   ipcMain.handle('bookmarks:add', (_event, bookId, data) => library.addBookmark(Number(bookId), data || {}));
   ipcMain.handle('bookmarks:update', (_event, id, data) => library.updateBookmark(Number(id), data || {}));
   ipcMain.handle('bookmarks:delete', (_event, id) => library.deleteBookmark(Number(id)));
+  ipcMain.handle('highlights:list', (_event, bookId) => library.highlights(Number(bookId)));
+  ipcMain.handle('highlights:add', (_event, bookId, data) => library.addHighlight(Number(bookId), data || {}));
+  ipcMain.handle('highlights:update', (_event, id, data) => library.updateHighlight(Number(id), data || {}));
+  ipcMain.handle('highlights:delete', (_event, id) => library.deleteHighlight(Number(id)));
+  ipcMain.handle('window:focus', (_event, which) => {
+    const target = which === 'text' ? textWindow : mainWindow;
+    if (target && !target.isDestroyed()) {
+      if (target.isMinimized()) target.restore();
+      target.focus();
+    }
+  });
   ipcMain.handle('bookmarks:export', (_event, suggestedName, text) => exportNotes(suggestedName, text));
   ipcMain.handle('player:save', (_event, state) => {
     if (!state || !Number.isInteger(state.id)) return false;
@@ -645,6 +659,52 @@ function hardenSession() {
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
 }
 
+// --- Fenêtre détachée du texte (multi-écran) ------------------------------------------
+const TEXT_WINDOW_NAME = 'renbook-texte';
+
+// Position mémorisée, gardée seulement si elle tombe encore sur un écran branché.
+function savedTextBounds() {
+  const bounds = settings.get().textWindowBounds;
+  if (!bounds) return null;
+  const visible = screen.getAllDisplays().some(({ workArea: a }) => {
+    const w = Math.min(bounds.x + bounds.width, a.x + a.width) - Math.max(bounds.x, a.x);
+    const h = Math.min(bounds.y + bounds.height, a.y + a.height) - Math.max(bounds.y, a.y);
+    return w >= 120 && h >= 80;
+  });
+  return visible ? bounds : null;
+}
+
+function textWindowOptions() {
+  const bounds = savedTextBounds();
+  return {
+    ...(bounds ? { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height } : { width: 900, height: 700 }),
+    minWidth: 360,
+    minHeight: 280,
+    title: t('app.name'),
+    icon: path.join(__dirname, '..', '..', 'assets', 'logo', 'renbook.ico'),
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#120d1a' : '#ffffff',
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false }
+  };
+}
+
+// Position, taille et écran de la fenêtre du texte, retrouvés à la prochaine ouverture.
+function saveTextBounds(child) {
+  if (!child || child.isDestroyed() || child.isFullScreen()) return; // taille du plein écran : jamais mémorisée
+  settings.update({ textWindowBounds: { ...child.getNormalBounds(), maximized: child.isMaximized() } });
+}
+
+function setupTextWindow(child) {
+  textWindow = child;
+  const bounds = savedTextBounds();
+  if (bounds && bounds.maximized) child.maximize();
+  child.webContents.on('will-navigate', (event) => event.preventDefault());
+  child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  child.webContents.setZoomLevel(settings.get().zoom);
+  child.on('leave-full-screen', () => send('app:command', 'left-fullscreen'));
+  child.on('close', () => saveTextBounds(child));
+  child.on('closed', () => { if (textWindow === child) textWindow = null; });
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1200,
@@ -663,9 +723,17 @@ function createWindow() {
     }
   });
 
-  // L'interface ne quitte jamais ses fichiers locaux et n'ouvre aucune fenêtre.
+  // L'interface ne quitte jamais ses fichiers locaux. Seule fenêtre autorisée : le texte du livre
+  // détaché (page vide, remplie par l'interface elle-même), jamais une adresse extérieure.
   mainWindow.webContents.on('will-navigate', (event) => event.preventDefault());
-  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.setWindowOpenHandler(({ url, frameName }) => {
+    if (url !== 'about:blank' || frameName !== TEXT_WINDOW_NAME || (textWindow && !textWindow.isDestroyed())) return { action: 'deny' };
+    return { action: 'allow', overrideBrowserWindowOptions: textWindowOptions() };
+  });
+  mainWindow.webContents.on('did-create-window', (child, details) => {
+    if (details.frameName !== TEXT_WINDOW_NAME) { child.destroy(); return; }
+    setupTextWindow(child);
+  });
 
   mainWindow.once('ready-to-show', () => {
     applyZoom();
@@ -684,7 +752,13 @@ function createWindow() {
     }, 2000);
   });
   mainWindow.on('leave-full-screen', () => send('app:command', 'left-fullscreen'));
-  mainWindow.on('closed', () => { mainWindow = null; });
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+    if (textWindow && !textWindow.isDestroyed()) {
+      saveTextBounds(textWindow);
+      textWindow.destroy();
+    }
+  });
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 }
 

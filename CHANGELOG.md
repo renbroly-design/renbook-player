@@ -1,5 +1,13 @@
 # Nouveautés de Renbook Player
 
+## Version 1.2.0
+
+- **Boutons à icônes** : les boutons de la bibliothèque, du lecteur, des métadonnées et du texte affichent des icônes standard. NVDA lit toujours leur nom, et ce nom apparaît en info-bulle au survol de la souris. Les boutons des fenêtres de dialogue gardent leur texte.
+- **Surligneur pour les livres texte** : surlignez la sélection, ou le paragraphe en cours, en jaune, vert, bleu, rose ou orange (Ctrl+H). Donnez à chaque couleur un nom ou une fonction (par exemple jaune = Important). Retrouvez vos passages dans la liste des passages surlignés (Ctrl+Maj+H), filtrable par couleur, avec saut direct au passage. NVDA ne signale pas les passages surlignés par défaut ; une option des Paramètres permet de les signaler en arrivant sur un paragraphe.
+- **Barre des commandes du texte** : lecture, paragraphe précédent et suivant, zoom, surligneur, signet, note, taille de la zone, plein écran et détachement, toujours visibles en haut du texte.
+- **Zone du texte à la taille voulue** : agrandissez-la ou réduisez-la avec les boutons ou le menu Affichage, ou à la souris avec les poignées du bord gauche et du bord haut. La taille est mémorisée.
+- **Texte dans sa propre fenêtre** : détachez le texte (Ctrl+Maj+D) pour le placer où vous voulez, y compris sur un autre écran. Sa position et sa taille sont mémorisées, et le livre texte suivant s'y ouvre directement. Fermer cette fenêtre, ou Ctrl+Maj+D, rattache le texte à la fenêtre principale.
+
 ## Version 1.1.3
 
 - **Lecture / pause : Espace et Ctrl+P**. Ctrl+P fonctionne de nouveau partout, y compris dans un champ de saisie ; Espace reste disponible en dehors des boutons, cases à cocher, listes déroulantes et champs de saisie.

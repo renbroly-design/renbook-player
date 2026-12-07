@@ -166,8 +166,44 @@ const MIGRATIONS = [
     CREATE INDEX bookmarks_book ON bookmarks (book_id, position);
   `),
   // 5 : silences de chaque fichier (saut des silences), analysés une fois.
-  (db) => db.exec('ALTER TABLE book_files ADD COLUMN silences TEXT;')
+  (db) => db.exec('ALTER TABLE book_files ADD COLUMN silences TEXT;'),
+  // 6 : passages surlignés des livres texte. Début et fin : paragraphe (block) et caractère (offset).
+  (db) => db.exec(`
+    CREATE TABLE highlights (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      book_id INTEGER NOT NULL REFERENCES books (id) ON DELETE CASCADE,
+      block_start INTEGER NOT NULL,
+      offset_start INTEGER NOT NULL,
+      block_end INTEGER NOT NULL,
+      offset_end INTEGER NOT NULL,
+      color TEXT NOT NULL,
+      excerpt TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX highlights_book ON highlights (book_id, block_start, offset_start);
+  `)
 ];
+
+const HIGHLIGHT_COLORS = ['yellow', 'green', 'blue', 'pink', 'orange'];
+const MAX_EXCERPT = 1000;
+
+function highlightRow(row) {
+  return {
+    id: row.id, bookId: row.book_id, start: { block: row.block_start, offset: row.offset_start },
+    end: { block: row.block_end, offset: row.offset_end }, color: row.color, excerpt: row.excerpt, createdAt: row.created_at
+  };
+}
+
+// Début avant fin, valeurs entières positives ; null si le passage est vide ou invalide.
+function normalizeSpan(start, end) {
+  const point = (p) => (p && Number.isInteger(p.block) && Number.isInteger(p.offset) && p.block >= 0 && p.offset >= 0 ? { block: p.block, offset: p.offset } : null);
+  let a = point(start);
+  let b = point(end);
+  if (!a || !b) return null;
+  if (b.block < a.block || (b.block === a.block && b.offset < a.offset)) [a, b] = [b, a];
+  if (a.block === b.block && a.offset === b.offset) return null;
+  return { start: a, end: b };
+}
 
 const MAX_BOOKMARK_TITLE = 300;
 const MAX_NOTE = 20000;
@@ -474,6 +510,37 @@ class Library {
     return this.db.prepare('DELETE FROM bookmarks WHERE id = ?').run(id).changes > 0;
   }
 
+  // --- Surlignages (livres texte) ---
+  highlights(bookId) {
+    return this.db.prepare('SELECT * FROM highlights WHERE book_id = ? ORDER BY block_start, offset_start, id').all(bookId).map(highlightRow);
+  }
+
+  highlight(id) {
+    const row = this.db.prepare('SELECT * FROM highlights WHERE id = ?').get(id);
+    return row ? highlightRow(row) : null;
+  }
+
+  addHighlight(bookId, { start, end, color, excerpt = '' }) {
+    const book = this.get(bookId);
+    if (!book || book.kind !== 'text' || !HIGHLIGHT_COLORS.includes(color)) return null;
+    const span = normalizeSpan(start, end);
+    if (!span) return null;
+    const { lastInsertRowid } = this.db.prepare(`INSERT INTO highlights (book_id, block_start, offset_start, block_end, offset_end, color, excerpt, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(bookId, span.start.block, span.start.offset, span.end.block, span.end.offset, color,
+      String(excerpt).replace(/\s+/g, ' ').trim().slice(0, MAX_EXCERPT), this.now());
+    return this.highlight(Number(lastInsertRowid));
+  }
+
+  updateHighlight(id, { color }) {
+    if (!this.highlight(id) || !HIGHLIGHT_COLORS.includes(color)) return null;
+    this.db.prepare('UPDATE highlights SET color = ? WHERE id = ?').run(color, id);
+    return this.highlight(id);
+  }
+
+  deleteHighlight(id) {
+    return this.db.prepare('DELETE FROM highlights WHERE id = ?').run(id).changes > 0;
+  }
+
   // Livres importés avant la lecture des métadonnées (étapes 2 et 3) : à compléter.
   pendingMetadata() {
     return this.all().filter((b) => !b.metadataRead && !b.missing && !b.edited).map((b) => b.id);
@@ -569,5 +636,5 @@ class Library {
 
 module.exports = {
   Library, filterAndSort, titleFromName, pathKey, kindOfFile, audioFilesIn, fold,
-  AUDIO_EXTENSIONS, TEXT_EXTENSIONS, DRM_EXTENSIONS
+  AUDIO_EXTENSIONS, TEXT_EXTENSIONS, DRM_EXTENSIONS, HIGHLIGHT_COLORS, normalizeSpan
 };

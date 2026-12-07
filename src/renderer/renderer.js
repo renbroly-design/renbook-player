@@ -3,7 +3,15 @@
 // Interface de Renbook Player (étape 1 : squelette accessible).
 (() => {
   const api = window.renbook;
-  const $ = (id) => document.getElementById(id);
+  const H = window.RenbookHighlights;
+  const Icons = window.RenbookIcons;
+  // Fenêtre détachée du texte (null quand le texte est dans la fenêtre principale).
+  let textWin = null;
+  const textWinOpen = () => Boolean(textWin && !textWin.closed);
+  // Les éléments sont cherchés dans la fenêtre principale, puis dans celle du texte détaché.
+  const $ = (id) => document.getElementById(id) || (textWinOpen() ? textWin.document.getElementById(id) : null);
+  const allDocs = () => (textWinOpen() ? [document, textWin.document] : [document]);
+  const textHasFocus = () => textWinOpen() && textWin.document.hasFocus();
 
   const REGION_IDS = ['region-library', 'region-player', 'region-metadata', 'region-text'];
 
@@ -28,6 +36,9 @@
     ['shortcut.importFolder', ['Ctrl+', 'key.shift', '+O']],
     ['shortcut.regions', ['F6', ' / ', 'key.shift', '+F6']],
     ['shortcut.textFullscreen', ['F11']],
+    ['shortcut.highlight', ['Ctrl+H']],
+    ['shortcut.listHighlights', ['Ctrl+', 'key.shift', '+H']],
+    ['shortcut.textDetach', ['Ctrl+', 'key.shift', '+D']],
     ['shortcut.zoom', ['Ctrl+Plus', ' / ', 'Ctrl+', 'key.minus', ' / ', 'Ctrl+0']],
     ['shortcut.settings', ['Ctrl+', 'key.comma']],
     ['shortcut.help', ['F1']]
@@ -55,11 +66,39 @@
   // --- Annonces NVDA ---------------------------------------------------------
   let announceTimer = null;
   function announce(message) {
-    const announcer = $('announcer');
-    // On vide puis on remplit, pour qu'un même message soit relu s'il est répété.
-    announcer.textContent = '';
+    // On vide puis on remplit, pour qu'un même message soit relu s'il est répété. L'annonce va
+    // dans la fenêtre active : NVDA ne lit que celle-là.
+    for (const doc of allDocs()) doc.getElementById('announcer').textContent = '';
     clearTimeout(announceTimer);
-    announceTimer = setTimeout(() => { announcer.textContent = message; }, 100);
+    announceTimer = setTimeout(() => {
+      const doc = textHasFocus() ? textWin.document : document;
+      doc.getElementById('announcer').textContent = message;
+    }, 100);
+  }
+
+  // --- Boutons à icône --------------------------------------------------------
+  // Le nom du bouton est lu par NVDA (aria-label) et affiché en info-bulle (title).
+  function setLabel(el, text) {
+    if (el.dataset.icon) {
+      el.setAttribute('aria-label', text);
+      el.title = text;
+    } else {
+      el.textContent = text;
+    }
+  }
+
+  function setIcon(el, name) {
+    if (el.dataset.icon === name && el.querySelector('svg')) return;
+    el.dataset.icon = name;
+    const svg = Icons.create(el.ownerDocument, name);
+    const old = el.querySelector('svg');
+    if (old) old.replaceWith(svg); else el.prepend(svg);
+  }
+
+  function setupIcons() {
+    for (const el of document.querySelectorAll('button[data-icon]')) {
+      el.replaceChildren(Icons.create(document, el.dataset.icon));
+    }
   }
 
 
@@ -75,10 +114,12 @@
   // --- Traductions et état ---------------------------------------------------
   function applyStrings() {
     document.documentElement.lang = language;
-    for (const el of document.querySelectorAll('[data-i18n]')) {
-      el.textContent = t(el.dataset.i18n);
+    for (const doc of allDocs()) {
+      for (const el of doc.querySelectorAll('[data-i18n]')) setLabel(el, t(el.dataset.i18n));
     }
     document.title = t('app.name');
+    if (textWinOpen()) textWin.document.title = textWindowTitle();
+    renderHighlightColors();
     renderJumpButtons();
     renderVolume();
     renderSpeed();
@@ -101,13 +142,17 @@
   function renderJumpButtons() {
     if (currentBook && currentBook.kind === 'text') {
       // Livre texte : on avance et on recule de paragraphe en paragraphe.
-      $('rewind-button').textContent = t('text.previousParagraph');
-      $('forward-button').textContent = t('text.nextParagraph');
+      setLabel($('rewind-button'), t('text.previousParagraph'));
+      setLabel($('forward-button'), t('text.nextParagraph'));
+      setIcon($('rewind-button'), 'previous-paragraph');
+      setIcon($('forward-button'), 'next-paragraph');
       return;
     }
     const seconds = settings.jumpSeconds || 30;
-    $('rewind-button').textContent = t('player.rewind', { seconds });
-    $('forward-button').textContent = t('player.forward', { seconds });
+    setLabel($('rewind-button'), t('player.rewind', { seconds }));
+    setLabel($('forward-button'), t('player.forward', { seconds }));
+    setIcon($('rewind-button'), 'rewind');
+    setIcon($('forward-button'), 'forward');
   }
 
   function renderVolume() {
@@ -127,7 +172,7 @@
   }
 
   function updateBookAvailability() {
-    for (const button of document.querySelectorAll('.needs-book')) {
+    for (const button of allDocs().flatMap((doc) => [...doc.querySelectorAll('.needs-book')])) {
       // aria-disabled plutôt que disabled : le bouton reste atteignable au clavier et NVDA le dit indisponible.
       if (currentBook) button.removeAttribute('aria-disabled');
       else button.setAttribute('aria-disabled', 'true');
@@ -367,7 +412,11 @@
   function renderPlayButton() {
     // Livre texte : l'état vient de la lecture à voix haute (stable entre deux morceaux de texte).
     const playing = isText() ? speech.playing : !audio.paused;
-    $('play-button').textContent = playing ? t('player.pause') : t('player.play');
+    for (const id of ['play-button', 'text-play-button']) {
+      const button = $(id);
+      setLabel(button, playing ? t('player.pause') : t('player.play'));
+      setIcon(button, playing ? 'pause' : 'play');
+    }
   }
 
   async function savePlayback({ finished = false } = {}) {
@@ -612,7 +661,7 @@
   }
 
   // --- Livres texte : fenêtre de texte -----------------------------------------
-  const textView = { blocks: [], nodes: [], position: 0, fullscreen: false, lastSaved: -1, observerTimer: null };
+  const textView = { blocks: [], nodes: [], position: 0, fullscreen: false, lastSaved: -1, observerTimer: null, highlights: [], hlBlocks: new Map() };
 
   function formatNumber(n) {
     return new Intl.NumberFormat(language).format(n);
@@ -635,8 +684,33 @@
       return el;
     });
     container.replaceChildren(fragment);
+    textView.hlBlocks = H.colorsByBlock(textView.highlights);
+    for (const index of textView.hlBlocks.keys()) renderBlock(index);
     container.lang = currentBook.language || language;
     applyTextZoom();
+  }
+
+  // Un paragraphe et ses passages surlignés (simples <span> : NVDA ne les signale pas de lui-même,
+  // l'annonce est une option des paramètres).
+  function renderBlock(index) {
+    const node = textView.nodes[index];
+    const block = textView.blocks[index];
+    if (!node || !block) return;
+    const parts = H.segments(block.t, index, textView.highlights);
+    node.replaceChildren(...parts.map((part) => {
+      if (!part.color) return document.createTextNode(part.text);
+      const span = document.createElement('span');
+      span.className = `hl hl-${part.color}`;
+      span.textContent = part.text;
+      return span;
+    }));
+  }
+
+  function refreshHighlightBlocks(list) {
+    const touched = new Set();
+    for (const h of list) for (let b = h.start.block; b <= h.end.block; b++) touched.add(b);
+    textView.hlBlocks = H.colorsByBlock(textView.highlights);
+    for (const b of touched) renderBlock(b);
   }
 
   function applyTextZoom() {
@@ -676,28 +750,33 @@
     }
     clearTimeout(textView.observerTimer);
     textView.observerTimer = setTimeout(() => {
-      const region = $('region-text');
-      const box = region.getBoundingClientRect();
-      const el = document.elementFromPoint(box.left + box.width / 2, box.top + 24);
+      const scroller = $('text-scroll');
+      const box = scroller.getBoundingClientRect();
+      const el = scroller.ownerDocument.elementFromPoint(box.left + box.width / 2, box.top + 24);
       const block = el && el.closest('[data-i]');
       if (block && $('text-content').contains(block)) setTextPosition(Number(block.dataset.i));
     }, 250);
   }
 
   function showReadingLayout(on) {
-    document.body.classList.toggle('reading', on);
+    // Texte détaché : la fenêtre principale garde sa disposition habituelle.
+    document.body.classList.toggle('reading', on && !textWinOpen());
     $('region-text').hidden = !on;
     if (!on) {
       document.body.classList.remove('text-large');
       if (textView.fullscreen) setTextFullscreen(false);
     }
+    applyTextLayout();
   }
 
   function closeTextView() {
     if (!textView.blocks.length) return;
     textView.blocks = [];
     textView.nodes = [];
+    textView.highlights = [];
+    textView.hlBlocks = new Map();
     $('text-content').replaceChildren();
+    if (textWinOpen()) attachText({ keepPreference: true });
     showReadingLayout(false);
   }
 
@@ -738,9 +817,11 @@
     const start = currentBook.finished ? 0 : Math.max(0, Math.min(result.blocks.length - 1, Math.round(currentBook.position || 0)));
     textView.position = start;
     textView.lastSaved = start;
+    textView.highlights = await api.listHighlights(currentBook.id);
     player.chapterIndex = T.chapterAt(start, player.timeline);
     renderTextContent();
     showReadingLayout(true);
+    if (settings.textDetached && !textWinOpen()) await detachText({ quiet: true });
     renderJumpButtons();
     renderVolume();
     renderSpeed();
@@ -1506,7 +1587,9 @@
 
   function toggleTextLarge() {
     if (!isText()) return announce(t('text.noText'));
+    if (textWinOpen()) return announce(t('text.areaDetached'));
     const large = document.body.classList.toggle('text-large');
+    applyTextLayout();
     focusBlock(textView.position, { focus: false });
     announce(t(large ? 'text.enlarged' : 'text.normalSize'));
   }
@@ -1514,10 +1597,404 @@
   async function setTextFullscreen(on) {
     if (on && !isText()) return announce(t('text.noText'));
     textView.fullscreen = on;
-    document.body.classList.toggle('text-fullscreen', on);
-    await api.setFullScreen(on);
+    const detached = textWinOpen();
+    (detached ? textWin.document : document).body.classList.toggle('text-fullscreen', on);
+    await api.setFullScreen(on, detached ? 'text' : 'main');
+    applyTextLayout();
     focusBlock(textView.position);
     announce(t(on ? 'text.fullscreenOn' : 'text.fullscreenOff'));
+  }
+
+  // --- Taille de la zone du texte ------------------------------------------------
+  // Deux réglages : la part des colonnes latérales (bibliothèque, métadonnées) et la hauteur du
+  // lecteur. Boutons et menu au clavier, poignées à la souris.
+  const LAYOUT = { sidesMax: 0.45, playerMin: 0.12, playerMax: 0.6, hideBelow: 150 };
+  const LAYOUT_STEPS = [{ sides: 0.42, player: 0.42 }, { sides: 0.32, player: 0.34 }, { sides: 0.22, player: 0.26 }, { sides: 0, player: 0.18 }, { sides: 0, player: 0.12 }];
+
+  function applyTextLayout() {
+    const layout = document.querySelector('.layout');
+    const active = document.body.classList.contains('reading') && !document.body.classList.contains('text-large') && !textView.fullscreen;
+    if (!active) {
+      layout.style.gridTemplateColumns = '';
+      $('region-player').style.height = '';
+      $('region-player').style.maxHeight = '';
+      document.body.classList.remove('hide-left', 'hide-right');
+      return;
+    }
+    const { sides, player: playerPart } = settings.textLayout || LAYOUT_STEPS[0];
+    const width = layout.clientWidth || window.innerWidth;
+    let left = Math.round(width * sides * 0.52);
+    let right = Math.round(width * sides * 0.48);
+    const hideLeft = left < LAYOUT.hideBelow;
+    const hideRight = right < LAYOUT.hideBelow;
+    if (hideLeft) left = 0;
+    if (hideRight) right = 0;
+    document.body.classList.toggle('hide-left', hideLeft);
+    document.body.classList.toggle('hide-right', hideRight);
+    layout.style.gridTemplateColumns = `${left}px minmax(0, 1fr) ${right}px`;
+    $('region-player').style.height = `${Math.round(playerPart * 100)}vh`;
+    $('region-player').style.maxHeight = 'none';
+  }
+
+  function textAreaPercent() {
+    const { sides, player: playerPart } = settings.textLayout;
+    const w = sides * 0.52 * window.innerWidth < LAYOUT.hideBelow ? (sides * 0.48 * window.innerWidth < LAYOUT.hideBelow ? 1 : 1 - sides * 0.48) : 1 - sides;
+    return formatPercent(w * (1 - playerPart));
+  }
+
+  async function resizeTextArea(direction) {
+    if (!isText()) return announce(t('text.noText'));
+    if (textWinOpen()) return announce(t('text.areaDetached'));
+    if (document.body.classList.contains('text-large')) document.body.classList.remove('text-large');
+    const current = settings.textLayout;
+    // Palier suivant (agrandir) ou précédent (réduire) par rapport à la taille actuelle.
+    const area = (l) => (1 - l.sides) * (1 - l.player);
+    const now = area(current);
+    const steps = direction > 0 ? LAYOUT_STEPS.filter((l) => area(l) > now + 0.01) : LAYOUT_STEPS.filter((l) => area(l) < now - 0.01).reverse();
+    if (!steps.length) return announce(t(direction > 0 ? 'text.areaMax' : 'text.areaMin'));
+    await saveSettings({ textLayout: steps[0] });
+    applyTextLayout();
+    focusBlock(textView.position, { focus: false });
+    announce(t('text.areaSize', { percent: textAreaPercent() }));
+  }
+
+  function setupResizeHandles() {
+    const drag = (handle, onMove) => {
+      handle.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        handle.setPointerCapture(event.pointerId);
+        const move = (e) => onMove(e);
+        const up = async () => {
+          handle.removeEventListener('pointermove', move);
+          handle.removeEventListener('pointerup', up);
+          handle.removeEventListener('pointercancel', up);
+          await saveSettings({ textLayout: settings.textLayout });
+          focusBlock(textView.position, { focus: false });
+        };
+        handle.addEventListener('pointermove', move);
+        handle.addEventListener('pointerup', up);
+        handle.addEventListener('pointercancel', up);
+      });
+    };
+    drag($('text-resize-left'), (e) => {
+      const width = document.querySelector('.layout').clientWidth;
+      const sides = Math.max(0, Math.min(LAYOUT.sidesMax, e.clientX / (width * 0.52)));
+      settings.textLayout = { ...settings.textLayout, sides };
+      applyTextLayout();
+    });
+    drag($('text-resize-top'), (e) => {
+      const player = Math.max(LAYOUT.playerMin, Math.min(LAYOUT.playerMax, e.clientY / window.innerHeight));
+      settings.textLayout = { ...settings.textLayout, player };
+      applyTextLayout();
+    });
+  }
+
+  // --- Texte détaché dans sa propre fenêtre (déplaçable sur un autre écran) -------------
+  const textHome = { parent: null, next: null };
+  let appClosing = false;
+
+  function textWindowTitle() {
+    return currentBook ? t('text.windowTitle', { title: currentBook.title }) : t('app.name');
+  }
+
+  function waitForBlankWindow(win) {
+    return new Promise((resolve) => {
+      const started = Date.now();
+      const check = () => {
+        if (win.closed) return resolve(false);
+        if (win.document && win.document.readyState === 'complete' && win.document.body) return resolve(true);
+        if (Date.now() - started > 3000) return resolve(false);
+        setTimeout(check, 30);
+      };
+      check();
+    });
+  }
+
+  async function detachText({ quiet = false } = {}) {
+    if (!isText()) return announce(t('text.noText'));
+    if (textWinOpen()) return textWin.focus();
+    if (textView.fullscreen) await setTextFullscreen(false);
+    document.body.classList.remove('text-large');
+    const win = window.open('about:blank', 'renbook-texte');
+    if (!win || !(await waitForBlankWindow(win))) {
+      if (win && !win.closed) win.close();
+      return announce(t('text.detachError'));
+    }
+    const doc = win.document;
+    doc.documentElement.lang = language;
+    doc.title = textWindowTitle();
+    // Styles de l'interface recopiés par le CSSOM (compatible avec la politique de sécurité).
+    const sheet = new win.CSSStyleSheet();
+    sheet.replaceSync([...document.styleSheets].map((ss) => [...ss.cssRules].map((r) => r.cssText).join('\n')).join('\n'));
+    doc.adoptedStyleSheets = [sheet];
+    doc.body.className = 'text-window';
+    const announcer = document.createElement('div');
+    announcer.id = 'announcer';
+    announcer.className = 'visually-hidden';
+    announcer.setAttribute('role', 'status');
+    announcer.setAttribute('aria-live', 'polite');
+    announcer.setAttribute('aria-atomic', 'true');
+    const region = $('region-text');
+    textHome.parent = region.parentNode;
+    textHome.next = region.nextSibling;
+    doc.body.append(announcer, region);
+    textWin = win;
+    doc.addEventListener('keydown', onKeyDown);
+    // Fenêtre fermée (Alt+F4, bouton de fermeture) : le texte revient dans la fenêtre principale.
+    win.addEventListener('pagehide', () => { if (textWin === win) attachText({ closed: true, keepPreference: appClosing }); });
+    document.body.classList.remove('reading');
+    renderDetachButton();
+    applyTextLayout();
+    if (!settings.textDetached) await saveSettings({ textDetached: true });
+    await api.focusWindow('text');
+    focusBlock(textView.position);
+    if (!quiet) announce(t('text.detached'));
+  }
+
+  // Remet le texte dans la fenêtre principale. closed : la fenêtre vient d'être fermée par
+  // l'utilisateur ; keepPreference : le livre change, la préférence « détaché » est gardée.
+  async function attachText({ closed = false, keepPreference = false } = {}) {
+    const win = textWin;
+    if (!win) return;
+    const region = win.document.getElementById('region-text');
+    textWin = null;
+    if (region) textHome.parent.insertBefore(region, textHome.next && textHome.next.parentNode === textHome.parent ? textHome.next : null);
+    if (textView.fullscreen) {
+      textView.fullscreen = false;
+      document.body.classList.remove('text-fullscreen');
+    }
+    if (!closed && !win.closed) win.close();
+    document.body.classList.toggle('reading', isText());
+    renderDetachButton();
+    applyTextLayout();
+    if (!keepPreference && settings.textDetached) await saveSettings({ textDetached: false });
+    if (!keepPreference && isText()) {
+      await api.focusWindow('main');
+      focusBlock(textView.position);
+      announce(t('text.attached'));
+    }
+  }
+
+  function renderDetachButton() {
+    const button = $('text-detach');
+    if (!button) return;
+    const detached = textWinOpen();
+    setLabel(button, t(detached ? 'text.attach' : 'text.detach'));
+    setIcon(button, detached ? 'attach' : 'detach');
+    for (const id of ['text-shrink', 'text-grow']) $(id).hidden = detached;
+  }
+
+  // --- Surligneur -----------------------------------------------------------------
+  function lowerFirst(text) {
+    return text.charAt(0).toLocaleLowerCase(language) + text.slice(1);
+  }
+
+  function colorLabel(color) {
+    const name = (settings.highlightNames || {})[color];
+    return name ? t('highlight.colorNamed', { color: t(`highlight.color.${color}`), name }) : t(`highlight.color.${color}`);
+  }
+
+  function renderHighlightColors() {
+    const select = $('highlight-color');
+    if (!select) return;
+    select.replaceChildren(...H.COLORS.map((color) => {
+      const option = document.createElement('option');
+      option.value = color;
+      option.textContent = colorLabel(color);
+      return option;
+    }));
+    select.value = settings.highlightColor || 'yellow';
+    select.className = `hl-select hl-${select.value}`;
+  }
+
+  // Passage visé : la sélection dans le texte, sinon tout le paragraphe en cours.
+  function pointFor(node, offset) {
+    const element = node.nodeType === 1 ? node : node.parentElement;
+    const block = element && element.closest('[data-i]');
+    if (!block || !$('text-content').contains(block)) return null;
+    const range = block.ownerDocument.createRange();
+    range.setStart(block, 0);
+    range.setEnd(node, offset);
+    return { block: Number(block.dataset.i), offset: range.toString().length };
+  }
+
+  function targetSpan() {
+    const doc = $('text-content').ownerDocument;
+    const selection = doc.getSelection();
+    if (selection && selection.rangeCount && !selection.isCollapsed) {
+      const range = selection.getRangeAt(0);
+      const a = pointFor(range.startContainer, range.startOffset);
+      const b = pointFor(range.endContainer, range.endOffset);
+      if (a && b && (a.block !== b.block || a.offset !== b.offset)) return { start: a, end: b, fromSelection: true };
+    }
+    const index = textView.position;
+    const block = textView.blocks[index];
+    if (!block || !block.t.length) return null;
+    return { start: { block: index, offset: 0 }, end: { block: index, offset: block.t.length }, fromSelection: false };
+  }
+
+  function spanText(span) {
+    const parts = [];
+    for (let b = span.start.block; b <= span.end.block; b++) {
+      const text = textView.blocks[b] ? textView.blocks[b].t : '';
+      parts.push(text.slice(b === span.start.block ? span.start.offset : 0, b === span.end.block ? span.end.offset : text.length));
+    }
+    return parts.join(' ').replace(/\s+/g, ' ').trim();
+  }
+
+  function shortExcerpt(text, max = 60) {
+    return text.length > max ? `${text.slice(0, max).replace(/\s+\S*$/, '')}…` : text;
+  }
+
+  async function highlightPassage() {
+    if (!isText()) return announce(t('text.noText'));
+    const span = targetSpan();
+    if (!span) return announce(t('highlight.nothing'));
+    const color = settings.highlightColor || 'yellow';
+    const excerpt = spanText(span);
+    const added = await api.addHighlight(currentBook.id, { start: span.start, end: span.end, color, excerpt });
+    if (!added) return announce(t('highlight.error'));
+    textView.highlights.push(added);
+    refreshHighlightBlocks([added]);
+    if (span.fromSelection) $('text-content').ownerDocument.getSelection().removeAllRanges();
+    announce(t('highlight.added', { color: lowerFirst(colorLabel(color)), excerpt: shortExcerpt(excerpt) }));
+  }
+
+  async function removeHighlightHere() {
+    if (!isText()) return announce(t('text.noText'));
+    const span = targetSpan();
+    const found = span ? textView.highlights.filter((h) => H.overlaps(h, span.start, span.end)) : [];
+    if (!found.length) return announce(t('highlight.noneHere'));
+    for (const h of found) await api.deleteHighlight(h.id);
+    textView.highlights = textView.highlights.filter((h) => !found.includes(h));
+    refreshHighlightBlocks(found);
+    announce(tCount('highlight.removed', found.length));
+  }
+
+  // Option des paramètres : en arrivant sur un paragraphe surligné, NVDA dit ses couleurs
+  // (jamais pendant la lecture à voix haute).
+  function announceHighlightsAt(index) {
+    if (!settings.announceHighlights || speech.playing) return;
+    const colors = textView.hlBlocks.get(index);
+    if (!colors) return;
+    setTimeout(() => announce(t('highlight.here', { colors: [...colors].map((c) => lowerFirst(colorLabel(c))).join(', ') })), 400);
+  }
+
+  let highlightList = [];
+
+  function highlightWhere(h) {
+    return t('highlight.where', { chapter: chapterLabel(T.chapterAt(h.start.block, player.timeline)), position: textSliderValue(h.start.block) });
+  }
+
+  function renderHighlightList(selectId) {
+    const filter = $('highlight-filter').value;
+    highlightList = textView.highlights
+      .filter((h) => filter === 'all' || h.color === filter)
+      .sort((a, b) => a.start.block - b.start.block || a.start.offset - b.start.offset);
+    const list = $('highlight-list');
+    list.replaceChildren(...highlightList.map((h) => {
+      const option = document.createElement('option');
+      option.value = String(h.id);
+      option.textContent = t('highlight.item', { color: colorLabel(h.color), excerpt: shortExcerpt(h.excerpt, 90) });
+      return option;
+    }));
+    const has = highlightList.length > 0;
+    list.hidden = !has;
+    $('highlight-list-label').hidden = !has;
+    $('highlights-empty').hidden = has;
+    $('highlights-empty').textContent = t(filter === 'all' ? 'highlight.empty' : 'highlight.emptyColor');
+    for (const id of ['highlight-go', 'highlight-delete']) $(id).hidden = !has;
+    if (has) {
+      const keep = highlightList.find((h) => h.id === selectId) || highlightList[0];
+      list.value = String(keep.id);
+    }
+    renderHighlightDetail();
+  }
+
+  function selectedHighlight() {
+    const id = Number($('highlight-list').value);
+    return highlightList.find((h) => h.id === id) || null;
+  }
+
+  function renderHighlightDetail() {
+    const h = selectedHighlight();
+    $('highlight-detail').textContent = h ? `${highlightWhere(h)}\n${h.excerpt}` : '';
+  }
+
+  function renderHighlightFilter() {
+    const filter = $('highlight-filter');
+    const value = filter.value || 'all';
+    filter.replaceChildren(...['all', ...H.COLORS].map((color) => {
+      const option = document.createElement('option');
+      option.value = color;
+      const count = color === 'all' ? textView.highlights.length : textView.highlights.filter((h) => h.color === color).length;
+      option.textContent = t('highlight.filterOption', { label: color === 'all' ? t('highlight.allColors') : colorLabel(color), count: formatNumber(count) });
+      return option;
+    }));
+    filter.value = value;
+  }
+
+  async function openHighlights() {
+    if (!isText()) return announce(t('highlight.textOnly'));
+    $('highlights-title').textContent = t('highlight.titleFor', { title: currentBook.title });
+    $('highlight-filter').value = 'all';
+    renderHighlightFilter();
+    const before = textView.highlights.filter((h) => h.start.block <= textView.position).pop();
+    renderHighlightList(before ? before.id : undefined);
+    $('highlights-dialog').showModal();
+    (highlightList.length ? $('highlight-list') : $('highlight-filter')).focus();
+  }
+
+  async function goToHighlight() {
+    const h = selectedHighlight();
+    if (!h) return;
+    $('highlights-dialog').close();
+    if (speech.playing) startSpeaking(h.start.block);
+    if (textWinOpen()) await api.focusWindow('text');
+    focusBlock(h.start.block);
+  }
+
+  async function deleteSelectedHighlight() {
+    const h = selectedHighlight();
+    if (!h) return;
+    const index = highlightList.indexOf(h);
+    const ok = await confirmDialog({
+      title: t('highlight.deleteTitle'),
+      message: t('highlight.deleteQuestion', { excerpt: shortExcerpt(h.excerpt, 90) }),
+      confirm: t('highlight.deleteConfirm')
+    });
+    if (ok) {
+      await api.deleteHighlight(h.id);
+      textView.highlights = textView.highlights.filter((x) => x.id !== h.id);
+      refreshHighlightBlocks([h]);
+      const next = highlightList[index + 1] || highlightList[index - 1];
+      renderHighlightFilter();
+      renderHighlightList(next ? next.id : undefined);
+      announce(t('highlight.deleted'));
+    }
+    (highlightList.length ? $('highlight-list') : $('highlight-filter')).focus();
+  }
+
+  // Nom ou fonction de chaque couleur (ex. jaune = Important).
+  function openHighlightNames() {
+    const form = $('highlight-names-form');
+    for (const color of H.COLORS) form.elements[color].value = (settings.highlightNames || {})[color] || '';
+    const returnTo = $('highlights-dialog').open ? $('highlight-filter') : null;
+    const dialog = $('highlight-names-dialog');
+    dialog.addEventListener('close', async () => {
+      if (dialog.returnValue === 'save') {
+        const names = {};
+        for (const color of H.COLORS) names[color] = form.elements[color].value;
+        await saveSettings({ highlightNames: names });
+        renderHighlightColors();
+        if (returnTo) { renderHighlightFilter(); renderHighlightList(selectedHighlight() ? selectedHighlight().id : undefined); }
+        announce(t('highlight.namesSaved'));
+      }
+      if (returnTo) returnTo.focus();
+    }, { once: true });
+    dialog.returnValue = '';
+    dialog.showModal();
   }
 
   // --- Boîte de confirmation générique ----------------------------------------
@@ -1891,6 +2368,7 @@
     });
     // Fermeture de la fenêtre : la position est enregistrée avant.
     api.onBeforeClose(async () => {
+      appClosing = true; // la fenêtre du texte se ferme avec l'application : préférence gardée
       try { await savePlayback(); } finally { api.readyToClose(); }
     });
     // Mise en veille, fermeture brutale : sauvegarde au mieux.
@@ -2250,20 +2728,43 @@
 
   // --- Navigation entre zones (F6 / Maj+F6) -----------------------------------
   function visibleRegions() {
-    return REGION_IDS.map($).filter((el) => !el.hidden);
+    return REGION_IDS.map($).filter((el) => el && !el.hidden && getComputedStyle(el).display !== 'none');
   }
 
-  function moveRegion(step) {
+  async function moveRegion(step) {
     const regions = visibleRegions();
-    const index = regions.findIndex((el) => el.contains(document.activeElement));
+    const index = textHasFocus() ? regions.indexOf($('region-text')) : regions.findIndex((el) => el.contains(document.activeElement));
     const next = index === -1 ? (step > 0 ? 0 : regions.length - 1) : (index + step + regions.length) % regions.length;
+    const target = regions[next];
+    // Changement de fenêtre quand la zone du texte est détachée.
+    if (target.ownerDocument !== document) await api.focusWindow('text');
+    else if (textHasFocus()) await api.focusWindow('main');
     // Le focus va sur la zone elle-même : NVDA annonce son nom grâce à aria-labelledby.
-    regions[next].focus();
+    target.focus();
   }
 
   // --- Boîtes de dialogue ----------------------------------------------------
   function isDialogOpen() {
     return Boolean(document.querySelector('dialog[open]'));
+  }
+
+  // Les fenêtres de dialogue sont dans la fenêtre principale : ouvertes depuis le texte détaché,
+  // elles y font passer le focus, puis le rendent au texte à leur fermeture.
+  function routeDialogsThroughMainWindow() {
+    const showModal = HTMLDialogElement.prototype.showModal;
+    HTMLDialogElement.prototype.showModal = function showModalFromText() {
+      const fromText = textHasFocus();
+      if (fromText) {
+        api.focusWindow('main');
+        this.addEventListener('close', () => {
+          setTimeout(() => {
+            if (!textWinOpen() || isDialogOpen() || document.activeElement && document.activeElement.closest('#region-text')) return;
+            api.focusWindow('text').then(() => { if (!textWin.document.activeElement || textWin.document.activeElement === textWin.document.body) focusBlock(textView.position); });
+          }, 50);
+        }, { once: true });
+      }
+      return showModal.call(this);
+    };
   }
 
   async function openSettings() {
@@ -2276,6 +2777,7 @@
     form.elements.normalize.checked = settings.normalize;
     form.elements.skipSilence.checked = settings.skipSilence;
     form.elements.announceChapters.checked = settings.announceChapters;
+    form.elements.announceHighlights.checked = settings.announceHighlights;
     form.elements.resumeLastBook.checked = settings.resumeLastBook;
     $('settings-dialog').showModal();
   }
@@ -2292,6 +2794,7 @@
       normalize: form.elements.normalize.checked,
       skipSilence: form.elements.skipSilence.checked,
       announceChapters: form.elements.announceChapters.checked,
+      announceHighlights: form.elements.announceHighlights.checked,
       resumeLastBook: form.elements.resumeLastBook.checked
     });
     applyState(state);
@@ -2428,6 +2931,13 @@
     'zoom-out': () => zoom(-1),
     'zoom-reset': () => zoom(0),
     'text-enlarge': toggleTextLarge,
+    'text-grow': () => resizeTextArea(1),
+    'text-shrink': () => resizeTextArea(-1),
+    'text-detach': () => (textWinOpen() ? attachText() : detachText()),
+    'highlight': highlightPassage,
+    'unhighlight': removeHighlightHere,
+    'list-highlights': openHighlights,
+    'highlight-names': openHighlightNames,
     'text-fullscreen': () => setTextFullscreen(!textView.fullscreen),
     'left-fullscreen': () => { if (textView.fullscreen) setTextFullscreen(false); }
   };
@@ -2477,6 +2987,8 @@
 
   // --- Démarrage -------------------------------------------------------------
   async function start() {
+    setupIcons();
+    routeDialogsThroughMainWindow();
     applyState(await api.getState());
     updateBookAvailability();
     $('library-filter').value = settings.libraryFilter;
@@ -2533,7 +3045,10 @@
     $('text-content').addEventListener('focusin', (event) => {
       if (speech.playing) return; // c'est la voix qui donne la position pendant la lecture
       const block = event.target.closest('[data-i]');
-      if (block) setTextPosition(Number(block.dataset.i));
+      if (block && Number(block.dataset.i) !== textView.position) {
+        setTextPosition(Number(block.dataset.i));
+        announceHighlightsAt(Number(block.dataset.i));
+      } else if (block) setTextPosition(Number(block.dataset.i));
     });
     // Entrée (ou double-clic) sur un paragraphe : lire à voix haute à partir de lui.
     $('text-content').addEventListener('keydown', (event) => {
@@ -2561,7 +3076,25 @@
     $('engine-install').addEventListener('click', installEngine);
     $('voices-dialog').addEventListener('close', () => { previewAudio.pause(); });
     api.onTtsProgress(onTtsProgress);
-    $('region-text').addEventListener('scroll', onTextScroll, { passive: true });
+    $('text-scroll').addEventListener('scroll', onTextScroll, { passive: true });
+    $('highlight-color').addEventListener('change', async (event) => {
+      await saveSettings({ highlightColor: event.target.value });
+      event.target.className = `hl-select hl-${event.target.value}`;
+    });
+    $('highlight-filter').addEventListener('change', () => renderHighlightList());
+    $('highlight-list').addEventListener('change', renderHighlightDetail);
+    $('highlight-list').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') { event.preventDefault(); goToHighlight(); }
+      if (event.key === 'Delete') { event.preventDefault(); deleteSelectedHighlight(); }
+    });
+    $('highlight-list').addEventListener('dblclick', goToHighlight);
+    $('highlight-go').addEventListener('click', goToHighlight);
+    $('highlight-delete').addEventListener('click', deleteSelectedHighlight);
+    $('highlight-names').addEventListener('click', openHighlightNames);
+    setupResizeHandles();
+    window.addEventListener('resize', applyTextLayout);
+    // Fermeture de l'application : la fenêtre détachée se ferme avec elle.
+    window.addEventListener('pagehide', () => { appClosing = true; if (textWinOpen()) textWin.close(); });
     $('ocr-cancel').addEventListener('click', () => { ocrCancelled = true; $('ocr-progress-text').textContent = t('ocr.cancelling'); });
     $('ocr-dialog').addEventListener('cancel', (event) => { event.preventDefault(); ocrCancelled = true; });
     // Métadonnées complétées en arrière-plan : liste et panneau mis à jour sans déplacer le focus.

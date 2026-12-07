@@ -12,6 +12,10 @@ const SPEED_MIN = 0.5;
 const SPEED_MAX = 3;
 const VOLUME_MAX = 150;
 const AUTO_REWIND_SECONDS = [0, 5, 10, 15, 30];
+const HIGHLIGHT_COLORS = ['yellow', 'green', 'blue', 'pink', 'orange'];
+const MAX_HIGHLIGHT_NAME = 40;
+// Zone du texte : part des colonnes latérales (bibliothèque + métadonnées) et hauteur du lecteur.
+const TEXT_LAYOUT = { sidesMin: 0, sidesMax: 0.45, playerMin: 0.12, playerMax: 0.6 };
 const LIBRARY_FILTERS = ['all', 'in-progress', 'finished', 'unread', 'audio', 'text'];
 const LIBRARY_SORTS = ['title', 'author', 'series', 'added', 'last-played'];
 
@@ -35,8 +39,28 @@ const DEFAULTS = Object.freeze({
   sleepMinutes: 30,
   textZoom: 100, // taille du texte des livres texte, en pourcentage
   ttsVoice: null, // voix de lecture choisie (identifiant du catalogue), null = pas encore choisie
-  skippedVersion: null // version proposée que l'utilisateur a choisi d'ignorer
+  skippedVersion: null, // version proposée que l'utilisateur a choisi d'ignorer
+  highlightColor: 'yellow', // couleur du surligneur choisie en dernier
+  // Nom ou fonction donnés par l'utilisateur à chaque couleur (vide = nom de la couleur seul).
+  highlightNames: Object.freeze({ yellow: '', green: '', blue: '', pink: '', orange: '' }),
+  announceHighlights: false, // signaler au lecteur d'écran un paragraphe surligné en s'y déplaçant
+  textLayout: Object.freeze({ sides: 0.42, player: 0.42 }), // taille de la zone du texte
+  textDetached: false, // texte dans une fenêtre séparée
+  textWindowBounds: null // position et taille de cette fenêtre { x, y, width, height, maximized }
 });
+
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function sanitizeBounds(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const nums = ['x', 'y', 'width', 'height'].map((k) => raw[k]);
+  if (!nums.every(Number.isInteger)) return null;
+  const [x, y, width, height] = nums;
+  if (width < 320 || height < 240 || width > 20000 || height > 20000 || Math.abs(x) > 50000 || Math.abs(y) > 50000) return null;
+  return { x, y, width, height, maximized: raw.maximized === true };
+}
 
 function roundSpeed(value) {
   return Math.round(value * 20) / 20;
@@ -64,6 +88,26 @@ function sanitize(raw) {
     if (Number.isInteger(raw.textZoom) && raw.textZoom >= 50 && raw.textZoom <= 400) s.textZoom = raw.textZoom;
     if (raw.sleepMode === 'minutes' || raw.sleepMode === 'chapter') s.sleepMode = raw.sleepMode;
     if (Number.isInteger(raw.sleepMinutes) && raw.sleepMinutes >= 1 && raw.sleepMinutes <= 600) s.sleepMinutes = raw.sleepMinutes;
+    if (HIGHLIGHT_COLORS.includes(raw.highlightColor)) s.highlightColor = raw.highlightColor;
+    if (raw.highlightNames && typeof raw.highlightNames === 'object') {
+      const names = {};
+      for (const color of HIGHLIGHT_COLORS) {
+        const value = raw.highlightNames[color];
+        names[color] = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, MAX_HIGHLIGHT_NAME) : '';
+      }
+      s.highlightNames = names;
+    }
+    if (typeof raw.announceHighlights === 'boolean') s.announceHighlights = raw.announceHighlights;
+    if (raw.textLayout && typeof raw.textLayout === 'object' && typeof raw.textLayout.sides === 'number' && typeof raw.textLayout.player === 'number'
+      && Number.isFinite(raw.textLayout.sides) && Number.isFinite(raw.textLayout.player)) {
+      s.textLayout = {
+        sides: Math.round(clamp(raw.textLayout.sides, TEXT_LAYOUT.sidesMin, TEXT_LAYOUT.sidesMax) * 1000) / 1000,
+        player: Math.round(clamp(raw.textLayout.player, TEXT_LAYOUT.playerMin, TEXT_LAYOUT.playerMax) * 1000) / 1000
+      };
+    }
+    if (typeof raw.textDetached === 'boolean') s.textDetached = raw.textDetached;
+    if (raw.textWindowBounds === null) s.textWindowBounds = null;
+    else if (raw.textWindowBounds !== undefined) s.textWindowBounds = sanitizeBounds(raw.textWindowBounds);
     if (raw.lastBookId === null || (Number.isInteger(raw.lastBookId) && raw.lastBookId > 0)) s.lastBookId = raw.lastBookId;
   }
   return s;
@@ -116,5 +160,5 @@ function adoptInstallerLanguage(store, directory) {
 
 module.exports = {
   SettingsStore, sanitize, adoptInstallerLanguage, roundSpeed,
-  THEMES, JUMP_SECONDS, AUTO_REWIND_SECONDS, LIBRARY_FILTERS, LIBRARY_SORTS, SPEED_MIN, SPEED_MAX, VOLUME_MAX, DEFAULTS
+  THEMES, HIGHLIGHT_COLORS, TEXT_LAYOUT, JUMP_SECONDS, AUTO_REWIND_SECONDS, LIBRARY_FILTERS, LIBRARY_SORTS, SPEED_MIN, SPEED_MAX, VOLUME_MAX, DEFAULTS
 };

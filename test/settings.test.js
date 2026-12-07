@@ -79,3 +79,18 @@ test('annonce des changements de chapitre désactivée par défaut', () => {
   assert.equal(DEFAULTS.announceChapters, false);
   assert.equal(sanitize({ announceChapters: true }).announceChapters, true);
 });
+
+test('surligneur et zone du texte : valeurs contrôlées', () => {
+  assert.equal(DEFAULTS.announceHighlights, false);
+  assert.equal(DEFAULTS.textDetached, false);
+  const s = sanitize({
+    highlightColor: 'green', highlightNames: { yellow: '  Important  ', green: 7, rouge: 'x' },
+    textLayout: { sides: 2, player: 0 }, textWindowBounds: { x: -1920, y: 0, width: 900, height: 700, maximized: true }
+  });
+  assert.equal(s.highlightColor, 'green');
+  assert.deepEqual(s.highlightNames, { yellow: 'Important', green: '', blue: '', pink: '', orange: '' });
+  assert.deepEqual(s.textLayout, { sides: 0.45, player: 0.12 });
+  assert.deepEqual(s.textWindowBounds, { x: -1920, y: 0, width: 900, height: 700, maximized: true });
+  assert.equal(sanitize({ textWindowBounds: { x: 0, y: 0, width: 10, height: 10 } }).textWindowBounds, null);
+  assert.equal(sanitize({ highlightColor: 'violet' }).highlightColor, 'yellow');
+});

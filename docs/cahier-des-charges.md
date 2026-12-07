@@ -78,7 +78,9 @@ Chaque dépendance est listée dans `THIRD_PARTY_NOTICES`.
 **Fenêtre de texte**
 
 - S'ouvre quand un livre texte est sélectionné, à côté des commandes de lecture.
-- Peut être agrandie ou passée en plein écran.
+- **Barre des commandes du texte** en haut de la zone : paragraphe précédent, lecture/pause, paragraphe suivant, zoom, couleur du surligneur, surligner, retirer le surlignage, liste des passages surlignés, signet, note, taille de la zone, plein écran, détacher/rattacher.
+- **Taille de la zone réglable** : boutons et menu Affichage au clavier, poignées (bord gauche et bord haut) à la souris ; la taille est mémorisée. Peut aussi être agrandie ou passée en plein écran.
+- **Fenêtre détachée** : le texte peut sortir dans sa propre fenêtre (Ctrl+Maj+D), déplaçable sur un autre écran et redimensionnable ; position, taille et écran sont mémorisés, et le livre texte suivant s'y ouvre directement. La fermer rattache le texte à la fenêtre principale.
 - **Zoom** avant, arrière et retour à la taille par défaut.
 - **Suivi de lecture** : le passage lu par la voix est surligné et la fenêtre défile avec lui. Le suivi s'arrête si l'utilisateur fait défiler lui-même, et reprend sur demande.
 - Navigation au clavier par paragraphe et lisible directement par NVDA, pour ceux qui préfèrent leur propre synthèse.
@@ -101,6 +103,13 @@ Chaque dépendance est listée dans `THIRD_PARTY_NOTICES`.
 - **Liste des signets et notes** par livre, navigable au clavier, avec saut direct à la position.
 - Modification et suppression depuis la liste.
 - **Export** des notes d'un livre en fichier texte.
+
+**Surligneur (livres texte)**
+
+- Surligne la sélection, ou le paragraphe en cours sans sélection (Ctrl+H), dans l'une des cinq couleurs : jaune, vert, bleu, rose, orange.
+- Chaque couleur peut recevoir un **nom ou une fonction** choisis par l'utilisateur (ex. jaune = Important).
+- **Liste des passages surlignés** (Ctrl+Maj+H), filtrable par couleur, avec saut direct au passage et retrait du surlignage. Le texte du livre n'est jamais modifié.
+- Lecteur d'écran : les passages surlignés ne sont pas signalés par défaut ; une option des Paramètres les signale en arrivant sur le paragraphe (jamais pendant la lecture à voix haute).
 
 ## 9. Minuterie de sommeil
 
@@ -170,12 +179,16 @@ Aucun raccourci n'utilise Insert ni Verr. Maj. (touches de NVDA). Tous sont list
 | Bibliothèque | Ctrl+L |
 | Importer | Ctrl+O |
 | Plein écran de la fenêtre de texte | F11 |
+| Surligner le passage | Ctrl+H |
+| Passages surlignés | Ctrl+Maj+H |
+| Détacher ou rattacher le texte | Ctrl+Maj+D |
 | Zoom avant / arrière / par défaut | Ctrl+Plus / Ctrl+Moins / Ctrl+0 |
 | Aide | F1 |
 
 ## 16. Règles d'accessibilité
 
 - Éléments HTML natifs (`button`, `select`, `dialog`, `input`, menus), étiquettes explicites, navigation complète au clavier, ordre de tabulation logique.
+- Boutons des zones principales avec des **icônes standard** (jeu Lucide) : nom lu par le lecteur d'écran et affiché en info-bulle au survol. Les boutons des fenêtres de dialogue gardent leur texte.
 - Annonces par régions `aria-live` : signet ajouté, minuterie, progression des conversions et des téléchargements. Jamais d'annonce en continu de la position, ni de changement de chapitre pendant l'écoute (option désactivée par défaut, Ctrl+I à la demande).
 - Curseurs de volume, de vitesse et de position lisibles par NVDA (valeur annoncée en pourcentage, en « × » ou en temps).
 - Thèmes clair, sombre et système avec contrastes conformes WCAG AA.
@@ -200,9 +213,9 @@ Une étape n'est commencée que lorsque la précédente est testée avec NVDA.
 8. Conversion MP3 vers M4B et texte vers M4B.
 9. Mises à jour, sauvegarde et restauration, version portable, installateur.
 
-## 19. État de la réalisation (version 1.1.0, 2 décembre 2026)
+## 19. État de la réalisation (version 1.2.0, 7 décembre 2026)
 
-Les neuf étapes de l'ordre de construction sont réalisées et publiées (version 1.0.0), puis le saut des silences (version 1.1.0).
+Les neuf étapes de l'ordre de construction sont réalisées et publiées (version 1.0.0), puis le saut des silences (version 1.1.0), puis les icônes, le surligneur et la fenêtre de texte détachable (version 1.2.0).
 
 Choix faits pendant la réalisation :
 - Bibliothèque en SQLite par le module `node:sqlite` intégré à Electron (aucune dépendance à compiler).
@@ -211,6 +224,7 @@ Choix faits pendant la réalisation :
 - Mise à jour installée en mode silencieux, puis redémarrage automatique ; la version portable ouvre la page de la nouvelle version.
 - Saut des silences : silences repérés une fois par FFmpeg (silencedetect, plus d'une seconde sous -40 dB), puis sautés pendant la lecture en gardant 0,3 seconde de chaque côté ; la voix n'est jamais accélérée ni déformée.
 - Voix HD du Narrateur de Windows (Vivienne) : non utilisables, Microsoft ne les ouvrant pas aux autres logiciels.
+- Fenêtre détachée : la zone du texte elle-même est déplacée dans une seconde fenêtre (page vide autorisée par le processus principal, aucune adresse extérieure) ; les fenêtres de dialogue restent dans la fenêtre principale et le focus y passe puis revient au texte.
 
 Reste à faire :
 - Essais complets avec NVDA sur l'ordinateur de l'auteur et par d'autres testeurs.

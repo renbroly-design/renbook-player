@@ -70,6 +70,11 @@ function buildTemplate(t, actions, current) {
         cmd('menu.bookmarks.addNote', 'add-note', 'CmdOrCtrl+Shift+B'),
         cmd('menu.bookmarks.list', 'list-bookmarks', 'CmdOrCtrl+K'),
         sep,
+        cmd('menu.bookmarks.highlight', 'highlight', 'CmdOrCtrl+H'),
+        cmd('menu.bookmarks.unhighlight', 'unhighlight'),
+        cmd('menu.bookmarks.listHighlights', 'list-highlights', 'CmdOrCtrl+Shift+H'),
+        cmd('menu.bookmarks.highlightNames', 'highlight-names'),
+        sep,
         cmd('menu.bookmarks.export', 'export-notes')
       ]
     },
@@ -93,6 +98,9 @@ function buildTemplate(t, actions, current) {
         },
         sep,
         cmd('menu.view.textEnlarge', 'text-enlarge'),
+        cmd('menu.view.textGrow', 'text-grow'),
+        cmd('menu.view.textShrink', 'text-shrink'),
+        cmd('menu.view.textDetach', 'text-detach', 'CmdOrCtrl+Shift+D'),
         cmd('menu.view.textFullscreen', 'text-fullscreen', 'F11'),
         cmd('menu.view.followSpeech', 'follow-speech'),
         sep,

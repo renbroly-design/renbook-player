@@ -57,7 +57,16 @@ html, body {
 
 #region-library { background: var(--panel); }
 #region-metadata { border-right: none; }
-#region-text { grid-column: 1 / -1; border-top: 1px solid var(--border); }
+#region-text {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--border);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0.5rem 0 0;
+}
+.text-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0.75rem 1rem 1rem; }
 
 h2 { font-size: 1.15rem; margin: 0 0 0.75rem; color: var(--accent); }
 
@@ -94,6 +103,17 @@ button {
   cursor: pointer;
 }
 
+/* Boutons à icône : le nom est lu par le lecteur d'écran et affiché en info-bulle. */
+button[data-icon] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.6rem;
+  min-height: 2.6rem;
+  padding: 0.4rem;
+}
+.icon { width: 1.35rem; height: 1.35rem; flex: none; pointer-events: none; }
+
 button[aria-disabled="true"] {
   background: transparent;
   color: var(--muted);
@@ -108,7 +128,51 @@ button[aria-disabled="true"] {
 }
 .field-row > div { flex: 1 1 12rem; }
 .controls { margin: 1rem 0 0.5rem; }
-.controls .play { min-width: 7rem; font-weight: 600; }
+.controls .play { min-width: 4rem; }
+.controls .play .icon { width: 1.6rem; height: 1.6rem; }
+
+/* Barre des commandes du texte, toujours visible en haut de la zone. */
+.text-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0 1rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+}
+.text-toolbar button {
+  background: transparent;
+  color: var(--accent);
+  border-color: var(--border);
+}
+.text-toolbar button:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.text-toolbar button[aria-disabled="true"] { color: var(--muted); }
+.toolbar-sep { width: 1px; align-self: stretch; background: var(--border); margin: 0 0.25rem; }
+.text-toolbar .hl-select { width: auto; max-width: 14rem; padding: 0.35rem 0.4rem; }
+.speech-follow { margin: 0.5rem 1rem 0; align-self: flex-start; }
+
+/* Poignées de taille de la zone du texte (souris ; au clavier : boutons et menu Affichage). */
+.resize-handle { position: absolute; z-index: 2; display: none; }
+.resize-left { left: 0; top: 0; bottom: 0; width: 7px; cursor: col-resize; }
+.resize-top { left: 0; right: 0; top: 0; height: 7px; cursor: row-resize; }
+body.reading:not(.text-large):not(.text-fullscreen) .resize-handle { display: block; }
+.resize-handle:hover { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+body.reading.hide-left #region-library, body.reading.hide-right #region-metadata { display: none; }
+
+/* Fenêtre détachée : le texte occupe toute la fenêtre. */
+body.text-window { height: 100vh; }
+body.text-window #region-text { height: 100vh; border: none; padding-top: 0.75rem; }
+body.text-window.text-fullscreen #region-text { padding: 1.5rem 0 0; }
+
+/* Surligneur : couleurs claires, texte foncé, lisibles dans les deux thèmes. */
+.text-content .hl, .hl-select.hl-yellow, .hl-select.hl-green, .hl-select.hl-blue, .hl-select.hl-pink, .hl-select.hl-orange { color: #1b1724; border-radius: 3px; }
+.text-content .hl { padding: 0.05em 0; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.hl-yellow { background: #fff176; }
+.hl-green { background: #b9f6ca; }
+.hl-blue { background: #b3e5fc; }
+.hl-pink { background: #f8bbd0; }
+.hl-orange { background: #ffcc80; }
+.hl-select option { background: var(--bg); color: var(--text); }
 
 .player-header { display: flex; align-items: center; gap: 1rem; }
 .player-header p { margin: 0; }
@@ -210,6 +274,9 @@ table.shortcuts { border-collapse: collapse; width: 100%; }
 /* Contraste élevé de Windows : on laisse les couleurs système s'appliquer. */
 @media (forced-colors: active) {
   .text-content .spoken { background: Highlight; color: HighlightText; box-shadow: none; }
+  .text-content .hl { background: Mark; color: MarkText; }
+  .hl-select { background: Field; color: FieldText; }
+  .resize-handle:hover { background: Highlight; }
   button { border: 1px solid ButtonText; background: ButtonFace; color: ButtonText; }
   button[aria-disabled="true"] { color: GrayText; border-color: GrayText; }
   :focus-visible { outline: 3px solid Highlight; }

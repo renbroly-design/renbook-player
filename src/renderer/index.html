@@ -18,8 +18,8 @@
     <section id="region-library" class="region" tabindex="-1" aria-labelledby="library-title">
       <h2 id="library-title" data-i18n="region.library">Bibliothèque</h2>
       <div class="button-row">
-        <button type="button" id="library-import-audio" data-i18n="library.importAudio">Importer un livre audio…</button>
-        <button type="button" id="library-import-text" data-i18n="library.importText">Importer un livre texte…</button>
+        <button type="button" id="library-import-audio" data-i18n="library.importAudio" data-icon="import-audio"></button>
+        <button type="button" id="library-import-text" data-i18n="library.importText" data-icon="import-text"></button>
       </div>
       <label for="library-search" data-i18n="library.search">Rechercher</label>
       <input type="search" id="library-search" aria-describedby="library-search-hint">
@@ -52,9 +52,9 @@
       <select id="book-list" size="12" aria-describedby="book-list-hint"></select>
       <p id="book-list-hint" class="hint" data-i18n="library.listHint">Entrée pour ouvrir, Suppr pour retirer de la bibliothèque.</p>
       <div class="button-row" id="book-actions">
-        <button type="button" id="book-open" data-i18n="library.open">Ouvrir</button>
-        <button type="button" id="book-relocate" data-i18n="library.relocate" hidden>Localiser le fichier…</button>
-        <button type="button" id="book-remove" data-i18n="library.remove">Retirer de la bibliothèque…</button>
+        <button type="button" id="book-open" data-i18n="library.open" data-icon="open"></button>
+        <button type="button" id="book-relocate" data-i18n="library.relocate" hidden data-icon="relocate"></button>
+        <button type="button" id="book-remove" data-i18n="library.remove" data-icon="remove"></button>
       </div>
       <p id="library-empty" class="empty" data-i18n="library.empty">Votre bibliothèque est vide. Importez un livre depuis le menu Fichier, avec Ctrl+O, ou en déposant des fichiers dans la fenêtre.</p>
       <p id="library-no-result" class="empty" data-i18n="library.noResult" hidden>Aucun livre ne correspond à la recherche ou au filtre.</p>
@@ -75,11 +75,11 @@
 
       <div class="controls" role="group" aria-labelledby="controls-title">
         <h3 id="controls-title" class="visually-hidden" data-i18n="player.controls">Commandes de lecture</h3>
-        <button type="button" class="needs-book" data-command="previous-chapter" data-i18n="player.previousChapter">Chapitre précédent</button>
-        <button type="button" class="needs-book" data-command="rewind" id="rewind-button">Reculer de 30 secondes</button>
-        <button type="button" class="needs-book play" data-command="play-pause" id="play-button" data-i18n="player.play">Lecture</button>
-        <button type="button" class="needs-book" data-command="forward" id="forward-button">Avancer de 30 secondes</button>
-        <button type="button" class="needs-book" data-command="next-chapter" data-i18n="player.nextChapter">Chapitre suivant</button>
+        <button type="button" class="needs-book" data-command="previous-chapter" data-i18n="player.previousChapter" data-icon="previous-chapter"></button>
+        <button type="button" class="needs-book" data-command="rewind" id="rewind-button" data-icon="rewind"></button>
+        <button type="button" class="needs-book play" data-command="play-pause" id="play-button" data-i18n="player.play" data-icon="play"></button>
+        <button type="button" class="needs-book" data-command="forward" id="forward-button" data-icon="forward"></button>
+        <button type="button" class="needs-book" data-command="next-chapter" data-i18n="player.nextChapter" data-icon="next-chapter"></button>
       </div>
 
       <label for="position-slider" id="position-label" data-i18n="player.positionSlider" hidden>Position dans le livre</label>
@@ -103,7 +103,6 @@
         </div>
       </div>
 
-      <button type="button" id="speech-follow" data-i18n="tts.followButton" hidden>Revenir au passage lu</button>
       <p id="sleep-status" class="hint">Minuterie de sommeil désactivée.</p>
     </main>
 
@@ -113,16 +112,44 @@
       <p id="metadata-empty" class="empty" data-i18n="metadata.empty">Aucun livre sélectionné.</p>
       <img id="metadata-cover" class="cover" alt="" hidden>
       <div class="button-row" id="metadata-actions" hidden>
-        <button type="button" id="metadata-edit" data-i18n="metadata.edit">Modifier les métadonnées…</button>
-        <button type="button" id="metadata-reread" data-i18n="metadata.reread">Relire depuis le fichier</button>
+        <button type="button" id="metadata-edit" data-i18n="metadata.edit" data-icon="edit"></button>
+        <button type="button" id="metadata-reread" data-i18n="metadata.reread" data-icon="reread"></button>
       </div>
       <dl id="metadata-list" class="metadata" hidden></dl>
     </aside>
 
     <!-- Texte du livre : affiché quand un livre texte est ouvert. -->
     <section id="region-text" class="region" tabindex="-1" aria-labelledby="text-title" hidden>
-      <h2 id="text-title" data-i18n="region.text">Texte du livre</h2>
-      <div id="text-content" class="text-content"></div>
+      <div id="text-resize-left" class="resize-handle resize-left" aria-hidden="true"></div>
+      <div id="text-resize-top" class="resize-handle resize-top" aria-hidden="true"></div>
+      <h2 id="text-title" class="visually-hidden" data-i18n="region.text">Texte du livre</h2>
+      <div class="text-toolbar" role="group" aria-labelledby="text-toolbar-label">
+        <span id="text-toolbar-label" class="visually-hidden" data-i18n="textbar.label">Commandes du texte</span>
+        <button type="button" class="needs-book" data-command="rewind" data-i18n="text.previousParagraph" data-icon="previous-paragraph"></button>
+        <button type="button" class="needs-book" data-command="play-pause" id="text-play-button" data-i18n="player.play" data-icon="play"></button>
+        <button type="button" class="needs-book" data-command="forward" data-i18n="text.nextParagraph" data-icon="next-paragraph"></button>
+        <span class="toolbar-sep" aria-hidden="true"></span>
+        <button type="button" data-command="zoom-out" data-i18n="textbar.zoomOut" data-icon="zoom-out"></button>
+        <button type="button" data-command="zoom-in" data-i18n="textbar.zoomIn" data-icon="zoom-in"></button>
+        <span class="toolbar-sep" aria-hidden="true"></span>
+        <label for="highlight-color" class="visually-hidden" data-i18n="highlight.colorLabel">Couleur du surligneur</label>
+        <select id="highlight-color" class="hl-select"></select>
+        <button type="button" data-command="highlight" data-i18n="highlight.add" data-icon="highlight"></button>
+        <button type="button" data-command="unhighlight" data-i18n="highlight.remove" data-icon="unhighlight"></button>
+        <button type="button" data-command="list-highlights" data-i18n="highlight.list" data-icon="highlights"></button>
+        <span class="toolbar-sep" aria-hidden="true"></span>
+        <button type="button" data-command="add-bookmark" data-i18n="textbar.bookmark" data-icon="bookmark"></button>
+        <button type="button" data-command="add-note" data-i18n="textbar.note" data-icon="note"></button>
+        <span class="toolbar-sep" aria-hidden="true"></span>
+        <button type="button" id="text-shrink" data-command="text-shrink" data-i18n="textbar.shrink" data-icon="shrink"></button>
+        <button type="button" id="text-grow" data-command="text-grow" data-i18n="textbar.grow" data-icon="enlarge"></button>
+        <button type="button" data-command="text-fullscreen" data-i18n="textbar.fullscreen" data-icon="fullscreen"></button>
+        <button type="button" id="text-detach" data-command="text-detach" data-i18n="text.detach" data-icon="detach"></button>
+      </div>
+      <button type="button" id="speech-follow" data-i18n="tts.followButton" data-icon="follow" class="speech-follow" hidden></button>
+      <div id="text-scroll" class="text-scroll">
+        <div id="text-content" class="text-content"></div>
+      </div>
     </section>
   </div>
 
@@ -183,6 +210,10 @@
       <div class="checkbox">
         <input type="checkbox" id="settings-announce-chapters" name="announceChapters">
         <label for="settings-announce-chapters" data-i18n="settings.announceChapters">Annoncer chaque nouveau chapitre pendant l'écoute (lecteur d'écran)</label>
+      </div>
+      <div class="checkbox">
+        <input type="checkbox" id="settings-announce-highlights" name="announceHighlights">
+        <label for="settings-announce-highlights" data-i18n="settings.announceHighlights">Signaler les passages surlignés en se déplaçant dans le texte (lecteur d'écran)</label>
       </div>
       <div class="checkbox">
         <input type="checkbox" id="settings-resume" name="resumeLastBook">
@@ -268,6 +299,45 @@
         <button type="button" id="bookmark-delete" data-i18n="bookmarks.delete">Supprimer…</button>
         <button type="button" id="bookmark-export" data-i18n="bookmarks.export">Exporter les notes…</button>
         <button type="submit" value="close" data-i18n="dialog.close">Fermer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Surlignages du livre texte, filtrables par couleur. -->
+  <dialog id="highlights-dialog" aria-labelledby="highlights-title">
+    <form method="dialog">
+      <h2 id="highlights-title">Passages surlignés</h2>
+      <label for="highlight-filter" data-i18n="highlight.filter">Couleur</label>
+      <select id="highlight-filter"></select>
+      <label for="highlight-list" id="highlight-list-label" data-i18n="highlight.listLabel">Passages surlignés, dans l'ordre du livre</label>
+      <select id="highlight-list" size="10" aria-describedby="highlight-list-hint"></select>
+      <p id="highlight-list-hint" class="hint" data-i18n="highlight.listHint">Entrée pour aller au passage, Suppr pour retirer le surlignage.</p>
+      <p id="highlights-empty" class="empty" hidden></p>
+      <p id="highlight-detail" class="bookmark-detail"></p>
+      <div class="dialog-buttons">
+        <button type="button" id="highlight-go" data-i18n="highlight.go">Aller au passage</button>
+        <button type="button" id="highlight-delete" data-i18n="highlight.delete">Retirer le surlignage…</button>
+        <button type="button" id="highlight-names" data-i18n="highlight.names">Noms des couleurs…</button>
+        <button type="submit" value="close" data-i18n="dialog.close">Fermer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Nom ou fonction de chaque couleur du surligneur. -->
+  <dialog id="highlight-names-dialog" aria-labelledby="highlight-names-title" aria-describedby="highlight-names-desc">
+    <form method="dialog" id="highlight-names-form">
+      <h2 id="highlight-names-title" data-i18n="highlight.namesTitle">Noms des couleurs du surligneur</h2>
+      <p id="highlight-names-desc" class="hint" data-i18n="highlight.namesHint">Donnez à chaque couleur un nom ou une fonction, par exemple Important ou À revoir. Laissez vide pour garder le nom de la couleur.</p>
+      <div class="form-grid">
+        <div><label for="hl-name-yellow" data-i18n="highlight.color.yellow">Jaune</label><input type="text" id="hl-name-yellow" name="yellow" maxlength="40"></div>
+        <div><label for="hl-name-green" data-i18n="highlight.color.green">Vert</label><input type="text" id="hl-name-green" name="green" maxlength="40"></div>
+        <div><label for="hl-name-blue" data-i18n="highlight.color.blue">Bleu</label><input type="text" id="hl-name-blue" name="blue" maxlength="40"></div>
+        <div><label for="hl-name-pink" data-i18n="highlight.color.pink">Rose</label><input type="text" id="hl-name-pink" name="pink" maxlength="40"></div>
+        <div><label for="hl-name-orange" data-i18n="highlight.color.orange">Orange</label><input type="text" id="hl-name-orange" name="orange" maxlength="40"></div>
+      </div>
+      <div class="dialog-buttons">
+        <button type="submit" value="save" data-i18n="settings.save">Enregistrer</button>
+        <button type="submit" value="cancel" data-i18n="settings.cancel">Annuler</button>
       </div>
     </form>
   </dialog>
@@ -493,6 +563,8 @@
 
   <script src="timeline.js"></script>
   <script src="speech.js"></script>
+  <script src="icons.js"></script>
+  <script src="highlights.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>
