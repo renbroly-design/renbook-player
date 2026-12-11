@@ -626,6 +626,7 @@ function registerIpc() {
   ipcMain.handle('bookmarks:add', (_event, bookId, data) => library.addBookmark(Number(bookId), data || {}));
   ipcMain.handle('bookmarks:update', (_event, id, data) => library.updateBookmark(Number(id), data || {}));
   ipcMain.handle('bookmarks:delete', (_event, id) => library.deleteBookmark(Number(id)));
+  ipcMain.handle('menu:text', (_event, items, where) => popupTextMenu(items, where));
   ipcMain.handle('highlights:list', (_event, bookId) => library.highlights(Number(bookId)));
   ipcMain.handle('highlights:add', (_event, bookId, data) => library.addHighlight(Number(bookId), data || {}));
   ipcMain.handle('highlights:update', (_event, id, data) => library.updateHighlight(Number(id), data || {}));
@@ -693,7 +694,53 @@ function saveTextBounds(child) {
   settings.update({ textWindowBounds: { ...child.getNormalBounds(), maximized: child.isMaximized() } });
 }
 
+// --- Menus contextuels (clic droit, touche Applications, Maj+F10) ----------------------
+// Champs de saisie : couper, copier, coller, tout sélectionner, dans la langue de l'interface.
+function editableContextMenu(win, params) {
+  if (!params.isEditable) return;
+  const f = params.editFlags;
+  Menu.buildFromTemplate([
+    { label: t('context.cut'), role: 'cut', enabled: f.canCut },
+    { label: t('context.copy'), role: 'copy', enabled: f.canCopy },
+    { label: t('context.paste'), role: 'paste', enabled: f.canPaste },
+    { type: 'separator' },
+    { label: t('context.selectAll'), role: 'selectAll', enabled: f.canSelectAll }
+  ]).popup({ window: win });
+}
+
+// Menu du texte : décrit par l'interface (libellés déjà traduits), affiché en menu natif de
+// Windows (lu par NVDA). Renvoie l'identifiant de la commande choisie, ou null.
+const MAX_MENU_ITEMS = 40;
+function menuTemplate(items, choose, depth = 0) {
+  if (!Array.isArray(items) || depth > 1) return [];
+  return items.slice(0, MAX_MENU_ITEMS).map((item) => {
+    if (!item || item.type === 'separator') return { type: 'separator' };
+    const label = String(item.label || '').slice(0, 200);
+    if (Array.isArray(item.submenu)) return { label, submenu: menuTemplate(item.submenu, choose, depth + 1) };
+    if (item.role === 'copy') return { label, role: 'copy', enabled: item.enabled !== false, accelerator: 'CmdOrCtrl+C', registerAccelerator: false };
+    const id = String(item.id || '');
+    return { label, enabled: item.enabled !== false, accelerator: typeof item.accelerator === 'string' ? item.accelerator : undefined, registerAccelerator: false, click: () => choose(id) };
+  });
+}
+
+function popupTextMenu(items, where) {
+  const win = where && where.window === 'text' && textWindow && !textWindow.isDestroyed() ? textWindow : mainWindow;
+  if (!win) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let done = false;
+    const choose = (id) => { if (!done) { done = true; resolve(id); } };
+    const zoom = win.webContents.getZoomFactor();
+    const options = { window: win, callback: () => setTimeout(() => choose(null), 300) };
+    if (where && Number.isFinite(where.x) && Number.isFinite(where.y)) {
+      options.x = Math.round(where.x * zoom);
+      options.y = Math.round(where.y * zoom);
+    }
+    Menu.buildFromTemplate(menuTemplate(items, choose)).popup(options);
+  });
+}
+
 function setupTextWindow(child) {
+  child.webContents.on('context-menu', (_event, params) => editableContextMenu(child, params));
   textWindow = child;
   const bounds = savedTextBounds();
   if (bounds && bounds.maximized) child.maximize();
@@ -730,6 +777,7 @@ function createWindow() {
     if (url !== 'about:blank' || frameName !== TEXT_WINDOW_NAME || (textWindow && !textWindow.isDestroyed())) return { action: 'deny' };
     return { action: 'allow', overrideBrowserWindowOptions: textWindowOptions() };
   });
+  mainWindow.webContents.on('context-menu', (_event, params) => editableContextMenu(mainWindow, params));
   mainWindow.webContents.on('did-create-window', (child, details) => {
     if (details.frameName !== TEXT_WINDOW_NAME) { child.destroy(); return; }
     setupTextWindow(child);

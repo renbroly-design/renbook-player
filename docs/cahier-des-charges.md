@@ -109,6 +109,7 @@ Chaque dépendance est listée dans `THIRD_PARTY_NOTICES`.
 - Surligne la sélection, ou le paragraphe en cours sans sélection (Ctrl+H), dans l'une des cinq couleurs : jaune, vert, bleu, rose, orange.
 - Chaque couleur peut recevoir un **nom ou une fonction** choisis par l'utilisateur (ex. jaune = Important).
 - **Liste des passages surlignés** (Ctrl+Maj+H), filtrable par couleur, avec saut direct au passage et retrait du surlignage. Le texte du livre n'est jamais modifié.
+- **Menu contextuel** (clic droit, touche Applications, Maj+F10) sur la sélection ou le paragraphe : copier, sélectionner le paragraphe, surligner (couleur actuelle ou au choix), retirer le surlignage, passages surlignés, noms des couleurs, lire à voix haute à partir d'ici, signet, note, zoom, plein écran, détacher. Menu natif de Windows. Les champs de saisie ont aussi leur menu (couper, copier, coller, tout sélectionner).
 - Lecteur d'écran : les passages surlignés ne sont pas signalés par défaut ; une option des Paramètres les signale en arrivant sur le paragraphe (jamais pendant la lecture à voix haute).
 
 ## 9. Minuterie de sommeil

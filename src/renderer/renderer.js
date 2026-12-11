@@ -1976,6 +1976,75 @@
     (highlightList.length ? $('highlight-list') : $('highlight-filter')).focus();
   }
 
+  // --- Menu contextuel du texte (clic droit, touche Applications, Maj+F10) -------------------
+  // Toutes les actions possibles sur la sélection ou sur le paragraphe visé.
+  async function onTextContextMenu(event) {
+    if (!isText()) return;
+    event.preventDefault();
+    const doc = $('text-content').ownerDocument;
+    const selection = doc.getSelection();
+    const hasSelection = Boolean(selection && selection.rangeCount && !selection.isCollapsed
+      && $('text-content').contains(selection.getRangeAt(0).commonAncestorContainer));
+    // Sans sélection, le paragraphe cliqué devient la position de lecture.
+    const block = event.target instanceof Element ? event.target.closest('[data-i]') : null;
+    if (block && !hasSelection) setTextPosition(Number(block.dataset.i));
+    const span = targetSpan();
+    const touching = span ? textView.highlights.filter((h) => H.overlaps(h, span.start, span.end)) : [];
+    const current = settings.highlightColor || 'yellow';
+    const items = [
+      { role: 'copy', label: t('context.copy'), enabled: hasSelection },
+      { id: 'select-paragraph', label: t('context.selectParagraph') },
+      { type: 'separator' },
+      { id: `highlight:${current}`, label: t('context.highlightWith', { color: lowerFirst(colorLabel(current)) }), enabled: Boolean(span), accelerator: 'CmdOrCtrl+H' },
+      { label: t('context.highlightOther'), submenu: H.COLORS.map((color) => ({ id: `highlight:${color}`, label: colorLabel(color), enabled: Boolean(span) })) },
+      { id: 'unhighlight', label: t(hasSelection ? 'context.unhighlightSelection' : 'context.unhighlightParagraph'), enabled: touching.length > 0 },
+      { id: 'list-highlights', label: t('highlight.list'), accelerator: 'CmdOrCtrl+Shift+H' },
+      { id: 'highlight-names', label: t('highlight.names') },
+      { type: 'separator' },
+      { id: 'read-here', label: t('context.readFromHere') },
+      { id: 'add-bookmark', label: t('context.bookmarkHere'), accelerator: 'CmdOrCtrl+B' },
+      { id: 'add-note', label: t('context.noteHere'), accelerator: 'CmdOrCtrl+Shift+B' },
+      { type: 'separator' },
+      { id: 'zoom-in', label: t('textbar.zoomIn') },
+      { id: 'zoom-out', label: t('textbar.zoomOut') },
+      { id: 'text-fullscreen', label: t(textView.fullscreen ? 'context.fullscreenOff' : 'textbar.fullscreen'), accelerator: 'F11' },
+      { id: 'text-detach', label: t(textWinOpen() ? 'text.attach' : 'text.detach'), accelerator: 'CmdOrCtrl+Shift+D' }
+    ];
+    // Au clavier, le menu s'ouvre sur le paragraphe ; à la souris, sous le pointeur.
+    const fromKeyboard = event.button !== 2 || (event.clientX === 0 && event.clientY === 0);
+    const anchor = fromKeyboard && block ? block.getBoundingClientRect() : null;
+    const where = { window: doc === document ? 'main' : 'text', x: anchor ? anchor.left + 16 : event.clientX, y: anchor ? anchor.top + 16 : event.clientY };
+    const choice = await api.showTextMenu(items, where);
+    if (!choice) return;
+    if (choice.startsWith('highlight:')) {
+      const color = choice.slice('highlight:'.length);
+      if (color !== settings.highlightColor) {
+        await saveSettings({ highlightColor: color });
+        renderHighlightColors();
+      }
+      return highlightPassage();
+    }
+    if (choice === 'select-paragraph') return selectParagraph(block || textView.nodes[textView.position]);
+    if (choice === 'read-here') {
+      const from = span ? span.start.block : textView.position;
+      if (span && span.fromSelection) selection.removeAllRanges();
+      return startSpeaking(from);
+    }
+    if (span && span.fromSelection && ['add-bookmark', 'add-note'].includes(choice)) setTextPosition(span.start.block);
+    runCommand(choice);
+  }
+
+  function selectParagraph(node) {
+    if (!node) return;
+    const doc = node.ownerDocument;
+    const range = doc.createRange();
+    range.selectNodeContents(node);
+    const selection = doc.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    announce(t('context.paragraphSelected'));
+  }
+
   // Nom ou fonction de chaque couleur (ex. jaune = Important).
   function openHighlightNames() {
     const form = $('highlight-names-form');
@@ -3077,6 +3146,7 @@
     $('voices-dialog').addEventListener('close', () => { previewAudio.pause(); });
     api.onTtsProgress(onTtsProgress);
     $('text-scroll').addEventListener('scroll', onTextScroll, { passive: true });
+    $('text-content').addEventListener('contextmenu', onTextContextMenu);
     $('highlight-color').addEventListener('change', async (event) => {
       await saveSettings({ highlightColor: event.target.value });
       event.target.className = `hl-select hl-${event.target.value}`;

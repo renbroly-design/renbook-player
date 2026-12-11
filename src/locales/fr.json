@@ -551,5 +551,19 @@
   "menu.view.textDetach": "Détac&her ou rattacher le texte",
   "shortcut.highlight": "Surligner le passage sélectionné ou le paragraphe",
   "shortcut.listHighlights": "Passages surlignés",
-  "shortcut.textDetach": "Détacher ou rattacher la fenêtre du texte"
+  "shortcut.textDetach": "Détacher ou rattacher la fenêtre du texte",
+  "context.cut": "Couper",
+  "context.copy": "Copier",
+  "context.paste": "Coller",
+  "context.selectAll": "Tout sélectionner",
+  "context.selectParagraph": "Sélectionner le paragraphe",
+  "context.paragraphSelected": "Paragraphe sélectionné.",
+  "context.highlightWith": "Surligner en {color}",
+  "context.highlightOther": "Surligner avec la couleur",
+  "context.unhighlightSelection": "Retirer le surlignage de la sélection",
+  "context.unhighlightParagraph": "Retirer le surlignage du paragraphe",
+  "context.readFromHere": "Lire à voix haute à partir d'ici",
+  "context.bookmarkHere": "Ajouter un signet ici",
+  "context.noteHere": "Ajouter une note ici…",
+  "context.fullscreenOff": "Quitter le plein écran"
 }

@@ -551,5 +551,19 @@
   "menu.view.textDetach": "Detac&h or attach the text",
   "shortcut.highlight": "Highlight the selected passage or the paragraph",
   "shortcut.listHighlights": "Highlighted passages",
-  "shortcut.textDetach": "Detach or attach the text window"
+  "shortcut.textDetach": "Detach or attach the text window",
+  "context.cut": "Cut",
+  "context.copy": "Copy",
+  "context.paste": "Paste",
+  "context.selectAll": "Select all",
+  "context.selectParagraph": "Select the paragraph",
+  "context.paragraphSelected": "Paragraph selected.",
+  "context.highlightWith": "Highlight in {color}",
+  "context.highlightOther": "Highlight with colour",
+  "context.unhighlightSelection": "Remove the highlight from the selection",
+  "context.unhighlightParagraph": "Remove the highlight from the paragraph",
+  "context.readFromHere": "Read aloud from here",
+  "context.bookmarkHere": "Add a bookmark here",
+  "context.noteHere": "Add a note here…",
+  "context.fullscreenOff": "Exit full screen"
 }

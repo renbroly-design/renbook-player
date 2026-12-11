@@ -35,6 +35,7 @@ contextBridge.exposeInMainWorld('renbook', {
   updateHighlight: (id, data) => ipcRenderer.invoke('highlights:update', id, data),
   deleteHighlight: (id) => ipcRenderer.invoke('highlights:delete', id),
   focusWindow: (which) => ipcRenderer.invoke('window:focus', which),
+  showTextMenu: (items, where) => ipcRenderer.invoke('menu:text', items, where),
   exportNotes: (name, text) => ipcRenderer.invoke('bookmarks:export', name, text),
   openTextBook: (id) => ipcRenderer.invoke('text:open', id),
   ocrPdfData: (id) => ipcRenderer.invoke('ocr:pdf-data', id),

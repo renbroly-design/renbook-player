@@ -1,5 +1,10 @@
 # Nouveautés de Renbook Player
 
+## Version 1.2.1
+
+- **Menu contextuel dans le texte** : clic droit, touche Applications ou Maj+F10 sur le texte d'un livre (sélection ou paragraphe) ouvre un menu avec toutes les actions : copier, sélectionner le paragraphe, surligner dans la couleur actuelle ou une autre, retirer le surlignage, passages surlignés, noms des couleurs, lire à voix haute à partir d'ici, ajouter un signet ou une note ici, zoom, plein écran, détacher ou rattacher. C'est un menu de Windows, lu normalement par NVDA.
+- **Menu contextuel dans les champs de saisie** : couper, copier, coller et tout sélectionner.
+
 ## Version 1.2.0
 
 - **Boutons à icônes** : les boutons de la bibliothèque, du lecteur, des métadonnées et du texte affichent des icônes standard. NVDA lit toujours leur nom, et ce nom apparaît en info-bulle au survol de la souris. Les boutons des fenêtres de dialogue gardent leur texte.
