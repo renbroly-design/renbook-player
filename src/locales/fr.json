@@ -565,5 +565,15 @@
   "context.readFromHere": "Lire à voix haute à partir d'ici",
   "context.bookmarkHere": "Ajouter un signet ici",
   "context.noteHere": "Ajouter une note ici…",
-  "context.fullscreenOff": "Quitter le plein écran"
+  "context.fullscreenOff": "Quitter le plein écran",
+  "highlight.styleLabel": "Style du surligneur",
+  "highlight.style.background": "Fond",
+  "highlight.style.underline": "Souligné",
+  "highlight.addedUnderline": "Souligné en {color} : {excerpt}",
+  "highlight.underlinedLabel": "{color}, souligné",
+  "highlight.styleChosen": "Style du surligneur : {style}.",
+  "highlight.filterRemoved": "Filtre de couleur retiré : la liste montre toutes les couleurs.",
+  "context.underlineWith": "Souligner en {color}",
+  "context.filterByColor": "Filtrer les passages par couleur",
+  "context.removeFilter": "Retirer le filtre de couleur"
 }

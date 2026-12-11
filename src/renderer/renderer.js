@@ -700,7 +700,7 @@
     node.replaceChildren(...parts.map((part) => {
       if (!part.color) return document.createTextNode(part.text);
       const span = document.createElement('span');
-      span.className = `hl hl-${part.color}`;
+      span.className = `hl hl-${part.color}${part.style === 'underline' ? ' hl-u' : ''}`;
       span.textContent = part.text;
       return span;
     }));
@@ -1758,6 +1758,7 @@
     const win = textWin;
     if (!win) return;
     const region = win.document.getElementById('region-text');
+    for (const dialog of [...win.document.querySelectorAll('body > dialog')]) returnDialogHome(dialog);
     textWin = null;
     if (region) textHome.parent.insertBefore(region, textHome.next && textHome.next.parentNode === textHome.parent ? textHome.next : null);
     if (textView.fullscreen) {
@@ -1806,6 +1807,14 @@
     }));
     select.value = settings.highlightColor || 'yellow';
     select.className = `hl-select hl-${select.value}`;
+    const style = $('highlight-style');
+    style.replaceChildren(...H.STYLES.map((value) => {
+      const option = document.createElement('option');
+      option.value = value;
+      option.textContent = t(`highlight.style.${value}`);
+      return option;
+    }));
+    style.value = settings.highlightStyle || 'background';
   }
 
   // Passage visé : la sélection dans le texte, sinon tout le paragraphe en cours.
@@ -1852,13 +1861,14 @@
     const span = targetSpan();
     if (!span) return announce(t('highlight.nothing'));
     const color = settings.highlightColor || 'yellow';
+    const style = settings.highlightStyle || 'background';
     const excerpt = spanText(span);
-    const added = await api.addHighlight(currentBook.id, { start: span.start, end: span.end, color, excerpt });
+    const added = await api.addHighlight(currentBook.id, { start: span.start, end: span.end, color, style, excerpt });
     if (!added) return announce(t('highlight.error'));
     textView.highlights.push(added);
     refreshHighlightBlocks([added]);
     if (span.fromSelection) $('text-content').ownerDocument.getSelection().removeAllRanges();
-    announce(t('highlight.added', { color: lowerFirst(colorLabel(color)), excerpt: shortExcerpt(excerpt) }));
+    announce(t(style === 'underline' ? 'highlight.addedUnderline' : 'highlight.added', { color: lowerFirst(colorLabel(color)), excerpt: shortExcerpt(excerpt) }));
   }
 
   async function removeHighlightHere() {
@@ -1882,6 +1892,7 @@
   }
 
   let highlightList = [];
+  let highlightFilter = 'all'; // filtre de couleur de la liste, gardé d'une ouverture à l'autre
 
   function highlightWhere(h) {
     return t('highlight.where', { chapter: chapterLabel(T.chapterAt(h.start.block, player.timeline)), position: textSliderValue(h.start.block) });
@@ -1896,7 +1907,8 @@
     list.replaceChildren(...highlightList.map((h) => {
       const option = document.createElement('option');
       option.value = String(h.id);
-      option.textContent = t('highlight.item', { color: colorLabel(h.color), excerpt: shortExcerpt(h.excerpt, 90) });
+      const label = h.style === 'underline' ? t('highlight.underlinedLabel', { color: colorLabel(h.color) }) : colorLabel(h.color);
+      option.textContent = t('highlight.item', { color: label, excerpt: shortExcerpt(h.excerpt, 90) });
       return option;
     }));
     const has = highlightList.length > 0;
@@ -1935,11 +1947,12 @@
     filter.value = value;
   }
 
-  async function openHighlights() {
+  async function openHighlights(filter) {
     if (!isText()) return announce(t('highlight.textOnly'));
+    if (typeof filter === 'string') highlightFilter = filter;
     $('highlights-title').textContent = t('highlight.titleFor', { title: currentBook.title });
-    $('highlight-filter').value = 'all';
     renderHighlightFilter();
+    $('highlight-filter').value = highlightFilter;
     const before = textView.highlights.filter((h) => h.start.block <= textView.position).pop();
     renderHighlightList(before ? before.id : undefined);
     $('highlights-dialog').showModal();
@@ -1991,14 +2004,24 @@
     const span = targetSpan();
     const touching = span ? textView.highlights.filter((h) => H.overlaps(h, span.start, span.end)) : [];
     const current = settings.highlightColor || 'yellow';
+    const currentStyle = settings.highlightStyle || 'background';
     const items = [
       { role: 'copy', label: t('context.copy'), enabled: hasSelection },
       { id: 'select-paragraph', label: t('context.selectParagraph') },
       { type: 'separator' },
-      { id: `highlight:${current}`, label: t('context.highlightWith', { color: lowerFirst(colorLabel(current)) }), enabled: Boolean(span), accelerator: 'CmdOrCtrl+H' },
+      { id: `highlight:${current}`, label: t(currentStyle === 'underline' ? 'context.underlineWith' : 'context.highlightWith', { color: lowerFirst(colorLabel(current)) }), enabled: Boolean(span), accelerator: 'CmdOrCtrl+H' },
       { label: t('context.highlightOther'), submenu: H.COLORS.map((color) => ({ id: `highlight:${color}`, label: colorLabel(color), enabled: Boolean(span) })) },
+      { label: t('highlight.styleLabel'), submenu: H.STYLES.map((value) => ({ id: `style:${value}`, label: t(`highlight.style.${value}`), type: 'radio', checked: value === currentStyle })) },
       { id: 'unhighlight', label: t(hasSelection ? 'context.unhighlightSelection' : 'context.unhighlightParagraph'), enabled: touching.length > 0 },
+      { type: 'separator' },
       { id: 'list-highlights', label: t('highlight.list'), accelerator: 'CmdOrCtrl+Shift+H' },
+      { label: t('context.filterByColor'), submenu: H.COLORS.map((color) => ({
+        id: `filter:${color}`,
+        label: t('highlight.filterOption', { label: colorLabel(color), count: formatNumber(textView.highlights.filter((h) => h.color === color).length) }),
+        type: 'radio',
+        checked: highlightFilter === color
+      })) },
+      { id: 'filter:all', label: t('context.removeFilter'), enabled: highlightFilter !== 'all' },
       { id: 'highlight-names', label: t('highlight.names') },
       { type: 'separator' },
       { id: 'read-here', label: t('context.readFromHere') },
@@ -2024,6 +2047,16 @@
       }
       return highlightPassage();
     }
+    if (choice.startsWith('style:')) {
+      await saveSettings({ highlightStyle: choice.slice('style:'.length) });
+      renderHighlightColors();
+      return announce(t('highlight.styleChosen', { style: lowerFirst(t(`highlight.style.${settings.highlightStyle}`)) }));
+    }
+    if (choice === 'filter:all') {
+      highlightFilter = 'all';
+      return announce(t('highlight.filterRemoved'));
+    }
+    if (choice.startsWith('filter:')) return openHighlights(choice.slice('filter:'.length));
     if (choice === 'select-paragraph') return selectParagraph(block || textView.nodes[textView.position]);
     if (choice === 'read-here') {
       const from = span ? span.start.block : textView.position;
@@ -2814,23 +2847,28 @@
 
   // --- Boîtes de dialogue ----------------------------------------------------
   function isDialogOpen() {
-    return Boolean(document.querySelector('dialog[open]'));
+    return allDocs().some((doc) => doc.querySelector('dialog[open]'));
   }
 
-  // Les fenêtres de dialogue sont dans la fenêtre principale : ouvertes depuis le texte détaché,
-  // elles y font passer le focus, puis le rendent au texte à leur fermeture.
-  function routeDialogsThroughMainWindow() {
+  // Fenêtres de dialogue ouvertes depuis le texte détaché : affichées dans la fenêtre du texte,
+  // pour que tout ce qui concerne le texte reste au même endroit. Elles reviennent ensuite
+  // dans la fenêtre principale.
+  function returnDialogHome(dialog) {
+    if (dialog.ownerDocument === document) return;
+    if (dialog.open) dialog.close();
+    document.body.append(dialog);
+  }
+
+  function routeDialogsThroughTextWindow() {
     const showModal = HTMLDialogElement.prototype.showModal;
-    HTMLDialogElement.prototype.showModal = function showModalFromText() {
-      const fromText = textHasFocus();
-      if (fromText) {
-        api.focusWindow('main');
+    HTMLDialogElement.prototype.showModal = function showModalWhereTextIs() {
+      if (textHasFocus() && this.ownerDocument === document) {
+        textWin.document.body.append(this);
         this.addEventListener('close', () => {
-          setTimeout(() => {
-            if (!textWinOpen() || isDialogOpen() || document.activeElement && document.activeElement.closest('#region-text')) return;
-            api.focusWindow('text').then(() => { if (!textWin.document.activeElement || textWin.document.activeElement === textWin.document.body) focusBlock(textView.position); });
-          }, 50);
+          setTimeout(() => { if (!this.open) returnDialogHome(this); }, 0);
         }, { once: true });
+      } else if (this.ownerDocument !== document && !textHasFocus()) {
+        document.body.append(this);
       }
       return showModal.call(this);
     };
@@ -3005,7 +3043,7 @@
     'text-detach': () => (textWinOpen() ? attachText() : detachText()),
     'highlight': highlightPassage,
     'unhighlight': removeHighlightHere,
-    'list-highlights': openHighlights,
+    'list-highlights': () => openHighlights(),
     'highlight-names': openHighlightNames,
     'text-fullscreen': () => setTextFullscreen(!textView.fullscreen),
     'left-fullscreen': () => { if (textView.fullscreen) setTextFullscreen(false); }
@@ -3057,7 +3095,7 @@
   // --- Démarrage -------------------------------------------------------------
   async function start() {
     setupIcons();
-    routeDialogsThroughMainWindow();
+    routeDialogsThroughTextWindow();
     applyState(await api.getState());
     updateBookAvailability();
     $('library-filter').value = settings.libraryFilter;
@@ -3151,7 +3189,8 @@
       await saveSettings({ highlightColor: event.target.value });
       event.target.className = `hl-select hl-${event.target.value}`;
     });
-    $('highlight-filter').addEventListener('change', () => renderHighlightList());
+    $('highlight-filter').addEventListener('change', (event) => { highlightFilter = event.target.value; renderHighlightList(); });
+    $('highlight-style').addEventListener('change', (event) => saveSettings({ highlightStyle: event.target.value }));
     $('highlight-list').addEventListener('change', renderHighlightDetail);
     $('highlight-list').addEventListener('keydown', (event) => {
       if (event.key === 'Enter') { event.preventDefault(); goToHighlight(); }

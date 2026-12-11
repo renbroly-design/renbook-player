@@ -181,16 +181,19 @@ const MIGRATIONS = [
       created_at INTEGER NOT NULL
     );
     CREATE INDEX highlights_book ON highlights (book_id, block_start, offset_start);
-  `)
+  `),
+  // 7 : style du surlignage, couleur en fond ou soulignement.
+  (db) => db.exec("ALTER TABLE highlights ADD COLUMN style TEXT NOT NULL DEFAULT 'background';")
 ];
 
 const HIGHLIGHT_COLORS = ['yellow', 'green', 'blue', 'pink', 'orange'];
+const HIGHLIGHT_STYLES = ['background', 'underline'];
 const MAX_EXCERPT = 1000;
 
 function highlightRow(row) {
   return {
     id: row.id, bookId: row.book_id, start: { block: row.block_start, offset: row.offset_start },
-    end: { block: row.block_end, offset: row.offset_end }, color: row.color, excerpt: row.excerpt, createdAt: row.created_at
+    end: { block: row.block_end, offset: row.offset_end }, color: row.color, style: row.style, excerpt: row.excerpt, createdAt: row.created_at
   };
 }
 
@@ -520,20 +523,24 @@ class Library {
     return row ? highlightRow(row) : null;
   }
 
-  addHighlight(bookId, { start, end, color, excerpt = '' }) {
+  addHighlight(bookId, { start, end, color, style = 'background', excerpt = '' }) {
     const book = this.get(bookId);
-    if (!book || book.kind !== 'text' || !HIGHLIGHT_COLORS.includes(color)) return null;
+    if (!book || book.kind !== 'text' || !HIGHLIGHT_COLORS.includes(color) || !HIGHLIGHT_STYLES.includes(style)) return null;
     const span = normalizeSpan(start, end);
     if (!span) return null;
-    const { lastInsertRowid } = this.db.prepare(`INSERT INTO highlights (book_id, block_start, offset_start, block_end, offset_end, color, excerpt, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(bookId, span.start.block, span.start.offset, span.end.block, span.end.offset, color,
+    const { lastInsertRowid } = this.db.prepare(`INSERT INTO highlights (book_id, block_start, offset_start, block_end, offset_end, color, style, excerpt, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(bookId, span.start.block, span.start.offset, span.end.block, span.end.offset, color, style,
       String(excerpt).replace(/\s+/g, ' ').trim().slice(0, MAX_EXCERPT), this.now());
     return this.highlight(Number(lastInsertRowid));
   }
 
-  updateHighlight(id, { color }) {
-    if (!this.highlight(id) || !HIGHLIGHT_COLORS.includes(color)) return null;
-    this.db.prepare('UPDATE highlights SET color = ? WHERE id = ?').run(color, id);
+  updateHighlight(id, { color, style }) {
+    const current = this.highlight(id);
+    if (!current) return null;
+    const nextColor = color === undefined ? current.color : color;
+    const nextStyle = style === undefined ? current.style : style;
+    if (!HIGHLIGHT_COLORS.includes(nextColor) || !HIGHLIGHT_STYLES.includes(nextStyle)) return null;
+    this.db.prepare('UPDATE highlights SET color = ?, style = ? WHERE id = ?').run(nextColor, nextStyle, id);
     return this.highlight(id);
   }
 
@@ -636,5 +643,5 @@ class Library {
 
 module.exports = {
   Library, filterAndSort, titleFromName, pathKey, kindOfFile, audioFilesIn, fold,
-  AUDIO_EXTENSIONS, TEXT_EXTENSIONS, DRM_EXTENSIONS, HIGHLIGHT_COLORS, normalizeSpan
+  AUDIO_EXTENSIONS, TEXT_EXTENSIONS, DRM_EXTENSIONS, HIGHLIGHT_COLORS, HIGHLIGHT_STYLES, normalizeSpan
 };

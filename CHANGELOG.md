@@ -1,5 +1,11 @@
 # Nouveautés de Renbook Player
 
+## Version 1.3.0
+
+- **Surligneur en fond ou souligné** : choisissez le style dans la barre du texte ou dans le menu du clic droit (Style du surligneur : Fond ou Souligné). Chaque passage garde son style, toujours avec les cinq couleurs et leurs noms.
+- **Filtrer par couleur depuis le clic droit** : « Filtrer les passages par couleur » liste tous les passages de la couleur choisie (avec leur nombre), pour aller directement à celui que vous cherchez. « Retirer le filtre de couleur » montre de nouveau toutes les couleurs. Le filtre est gardé d'une ouverture de la liste à l'autre.
+- **Tout ce qui concerne le texte reste dans la fenêtre du texte** : quand le texte est détaché, les fenêtres ouvertes depuis lui (passages surlignés, noms des couleurs, notes, signets, confirmations…) s'affichent dans la fenêtre du texte, et le focus y revient à leur fermeture.
+
 ## Version 1.2.1
 
 - **Menu contextuel dans le texte** : clic droit, touche Applications ou Maj+F10 sur le texte d'un livre (sélection ou paragraphe) ouvre un menu avec toutes les actions : copier, sélectionner le paragraphe, surligner dans la couleur actuelle ou une autre, retirer le surlignage, passages surlignés, noms des couleurs, lire à voix haute à partir d'ici, ajouter un signet ou une note ici, zoom, plein écran, détacher ou rattacher. C'est un menu de Windows, lu normalement par NVDA.

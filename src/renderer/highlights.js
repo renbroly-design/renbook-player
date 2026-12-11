@@ -7,6 +7,7 @@
   else root.RenbookHighlights = factory();
 })(typeof self !== 'undefined' ? self : this, function () {
   const COLORS = ['yellow', 'green', 'blue', 'pink', 'orange'];
+  const STYLES = ['background', 'underline'];
 
   // Partie [from, to[ d'un paragraphe couverte par un surlignage (null si aucune).
   function spanInBlock(highlight, block, length) {
@@ -18,16 +19,16 @@
     return b > a ? { from: a, to: b } : null;
   }
 
-  // Morceaux d'un paragraphe : [{ text, color|null, ids }]. Quand des surlignages se chevauchent,
-  // le plus récent (identifiant le plus grand) donne sa couleur.
+  // Morceaux d'un paragraphe : [{ text, color|null, style, ids }]. Quand des surlignages se
+  // chevauchent, le plus récent (identifiant le plus grand) donne sa couleur et son style.
   function segments(text, block, highlights) {
     const length = text.length;
     const spans = [];
     for (const h of highlights) {
       const span = spanInBlock(h, block, length);
-      if (span) spans.push({ ...span, id: h.id, color: h.color });
+      if (span) spans.push({ ...span, id: h.id, color: h.color, style: h.style || 'background' });
     }
-    if (!spans.length) return [{ text, color: null, ids: [] }];
+    if (!spans.length) return [{ text, color: null, style: null, ids: [] }];
     const cuts = new Set([0, length]);
     for (const s of spans) { cuts.add(s.from); cuts.add(s.to); }
     const points = [...cuts].sort((a, b) => a - b);
@@ -37,9 +38,9 @@
       const to = points[i + 1];
       const covering = spans.filter((s) => s.from <= from && s.to >= to);
       const top = covering.reduce((best, s) => (!best || s.id > best.id ? s : best), null);
-      const piece = { text: text.slice(from, to), color: top ? top.color : null, ids: covering.map((s) => s.id) };
+      const piece = { text: text.slice(from, to), color: top ? top.color : null, style: top ? top.style : null, ids: covering.map((s) => s.id) };
       const last = out[out.length - 1];
-      if (last && last.color === piece.color && String(last.ids) === String(piece.ids)) last.text += piece.text;
+      if (last && last.color === piece.color && last.style === piece.style && String(last.ids) === String(piece.ids)) last.text += piece.text;
       else out.push(piece);
     }
     return out;
@@ -64,5 +65,5 @@
     return map;
   }
 
-  return { COLORS, spanInBlock, segments, overlaps, colorsByBlock };
+  return { COLORS, STYLES, spanInBlock, segments, overlaps, colorsByBlock };
 });

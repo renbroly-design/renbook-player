@@ -719,6 +719,7 @@ function menuTemplate(items, choose, depth = 0) {
     if (Array.isArray(item.submenu)) return { label, submenu: menuTemplate(item.submenu, choose, depth + 1) };
     if (item.role === 'copy') return { label, role: 'copy', enabled: item.enabled !== false, accelerator: 'CmdOrCtrl+C', registerAccelerator: false };
     const id = String(item.id || '');
+    if (item.type === 'radio') return { label, type: 'radio', checked: item.checked === true, enabled: item.enabled !== false, click: () => choose(id) };
     return { label, enabled: item.enabled !== false, accelerator: typeof item.accelerator === 'string' ? item.accelerator : undefined, registerAccelerator: false, click: () => choose(id) };
   });
 }

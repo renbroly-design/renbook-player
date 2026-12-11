@@ -41,6 +41,7 @@ const DEFAULTS = Object.freeze({
   ttsVoice: null, // voix de lecture choisie (identifiant du catalogue), null = pas encore choisie
   skippedVersion: null, // version proposée que l'utilisateur a choisi d'ignorer
   highlightColor: 'yellow', // couleur du surligneur choisie en dernier
+  highlightStyle: 'background', // couleur en fond (background) ou soulignement (underline)
   // Nom ou fonction donnés par l'utilisateur à chaque couleur (vide = nom de la couleur seul).
   highlightNames: Object.freeze({ yellow: '', green: '', blue: '', pink: '', orange: '' }),
   announceHighlights: false, // signaler au lecteur d'écran un paragraphe surligné en s'y déplaçant
@@ -89,6 +90,7 @@ function sanitize(raw) {
     if (raw.sleepMode === 'minutes' || raw.sleepMode === 'chapter') s.sleepMode = raw.sleepMode;
     if (Number.isInteger(raw.sleepMinutes) && raw.sleepMinutes >= 1 && raw.sleepMinutes <= 600) s.sleepMinutes = raw.sleepMinutes;
     if (HIGHLIGHT_COLORS.includes(raw.highlightColor)) s.highlightColor = raw.highlightColor;
+    if (['background', 'underline'].includes(raw.highlightStyle)) s.highlightStyle = raw.highlightStyle;
     if (raw.highlightNames && typeof raw.highlightNames === 'object') {
       const names = {};
       for (const color of HIGHLIGHT_COLORS) {

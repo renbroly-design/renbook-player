@@ -107,8 +107,11 @@ Chaque dépendance est listée dans `THIRD_PARTY_NOTICES`.
 **Surligneur (livres texte)**
 
 - Surligne la sélection, ou le paragraphe en cours sans sélection (Ctrl+H), dans l'une des cinq couleurs : jaune, vert, bleu, rose, orange.
+- **Style** au choix : couleur en fond ou soulignement de couleur (barre du texte, menu contextuel), gardé pour chaque passage.
 - Chaque couleur peut recevoir un **nom ou une fonction** choisis par l'utilisateur (ex. jaune = Important).
 - **Liste des passages surlignés** (Ctrl+Maj+H), filtrable par couleur, avec saut direct au passage et retrait du surlignage. Le texte du livre n'est jamais modifié.
+- **Filtre par couleur** aussi dans le menu contextuel (avec le nombre de passages par couleur) et « Retirer le filtre de couleur » ; le filtre est gardé d'une ouverture à l'autre.
+- Texte détaché : les fenêtres de dialogue ouvertes depuis le texte s'affichent dans la fenêtre du texte.
 - **Menu contextuel** (clic droit, touche Applications, Maj+F10) sur la sélection ou le paragraphe : copier, sélectionner le paragraphe, surligner (couleur actuelle ou au choix), retirer le surlignage, passages surlignés, noms des couleurs, lire à voix haute à partir d'ici, signet, note, zoom, plein écran, détacher. Menu natif de Windows. Les champs de saisie ont aussi leur menu (couper, copier, coller, tout sélectionner).
 - Lecteur d'écran : les passages surlignés ne sont pas signalés par défaut ; une option des Paramètres les signale en arrivant sur le paragraphe (jamais pendant la lecture à voix haute).
 
@@ -214,7 +217,7 @@ Une étape n'est commencée que lorsque la précédente est testée avec NVDA.
 8. Conversion MP3 vers M4B et texte vers M4B.
 9. Mises à jour, sauvegarde et restauration, version portable, installateur.
 
-## 19. État de la réalisation (version 1.2.0, 7 décembre 2026)
+## 19. État de la réalisation (version 1.3.0, 11 décembre 2026)
 
 Les neuf étapes de l'ordre de construction sont réalisées et publiées (version 1.0.0), puis le saut des silences (version 1.1.0), puis les icônes, le surligneur et la fenêtre de texte détachable (version 1.2.0).
 
@@ -225,7 +228,7 @@ Choix faits pendant la réalisation :
 - Mise à jour installée en mode silencieux, puis redémarrage automatique ; la version portable ouvre la page de la nouvelle version.
 - Saut des silences : silences repérés une fois par FFmpeg (silencedetect, plus d'une seconde sous -40 dB), puis sautés pendant la lecture en gardant 0,3 seconde de chaque côté ; la voix n'est jamais accélérée ni déformée.
 - Voix HD du Narrateur de Windows (Vivienne) : non utilisables, Microsoft ne les ouvrant pas aux autres logiciels.
-- Fenêtre détachée : la zone du texte elle-même est déplacée dans une seconde fenêtre (page vide autorisée par le processus principal, aucune adresse extérieure) ; les fenêtres de dialogue restent dans la fenêtre principale et le focus y passe puis revient au texte.
+- Fenêtre détachée : la zone du texte elle-même est déplacée dans une seconde fenêtre (page vide autorisée par le processus principal, aucune adresse extérieure) ; les fenêtres de dialogue ouvertes depuis le texte y sont déplacées le temps de leur affichage.
 
 Reste à faire :
 - Essais complets avec NVDA sur l'ordinateur de l'auteur et par d'autres testeurs.

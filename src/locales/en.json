@@ -565,5 +565,15 @@
   "context.readFromHere": "Read aloud from here",
   "context.bookmarkHere": "Add a bookmark here",
   "context.noteHere": "Add a note here…",
-  "context.fullscreenOff": "Exit full screen"
+  "context.fullscreenOff": "Exit full screen",
+  "highlight.styleLabel": "Highlighter style",
+  "highlight.style.background": "Background",
+  "highlight.style.underline": "Underline",
+  "highlight.addedUnderline": "Underlined in {color}: {excerpt}",
+  "highlight.underlinedLabel": "{color}, underlined",
+  "highlight.styleChosen": "Highlighter style: {style}.",
+  "highlight.filterRemoved": "Colour filter removed: the list shows all colours.",
+  "context.underlineWith": "Underline in {color}",
+  "context.filterByColor": "Filter passages by colour",
+  "context.removeFilter": "Remove the colour filter"
 }

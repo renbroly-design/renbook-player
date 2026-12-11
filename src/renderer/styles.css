@@ -173,6 +173,21 @@ body.text-window.text-fullscreen #region-text { padding: 1.5rem 0 0; }
 .hl-pink { background: #f8bbd0; }
 .hl-orange { background: #ffcc80; }
 .hl-select option { background: var(--bg); color: var(--text); }
+#highlight-style { width: auto; padding: 0.35rem 0.4rem; }
+/* Style souligné : trait épais de la couleur, sans fond. */
+.text-content .hl.hl-u {
+  background: none;
+  color: inherit;
+  text-decoration-line: underline;
+  text-decoration-thickness: 0.18em;
+  text-underline-offset: 0.2em;
+  text-decoration-skip-ink: none;
+}
+.text-content .hl-u.hl-yellow { text-decoration-color: #fbc02d; }
+.text-content .hl-u.hl-green { text-decoration-color: #2e7d32; }
+.text-content .hl-u.hl-blue { text-decoration-color: #1e88e5; }
+.text-content .hl-u.hl-pink { text-decoration-color: #d81b60; }
+.text-content .hl-u.hl-orange { text-decoration-color: #ef6c00; }
 
 .player-header { display: flex; align-items: center; gap: 1rem; }
 .player-header p { margin: 0; }
@@ -275,6 +290,7 @@ table.shortcuts { border-collapse: collapse; width: 100%; }
 @media (forced-colors: active) {
   .text-content .spoken { background: Highlight; color: HighlightText; box-shadow: none; }
   .text-content .hl { background: Mark; color: MarkText; }
+  .text-content .hl.hl-u { background: none; color: CanvasText; text-decoration-color: Mark; }
   .hl-select { background: Field; color: FieldText; }
   .resize-handle:hover { background: Highlight; }
   button { border: 1px solid ButtonText; background: ButtonFace; color: ButtonText; }

@@ -11,7 +11,7 @@ const { Library, normalizeSpan } = require('../src/main/library');
 const hl = (id, sb, so, eb, eo, color = 'yellow') => ({ id, start: { block: sb, offset: so }, end: { block: eb, offset: eo }, color });
 
 test('un paragraphe sans surlignage reste en un seul morceau', () => {
-  assert.deepEqual(H.segments('Bonjour', 0, []), [{ text: 'Bonjour', color: null, ids: [] }]);
+  assert.deepEqual(H.segments('Bonjour', 0, []), [{ text: 'Bonjour', color: null, style: null, ids: [] }]);
 });
 
 test('découpe d\'un paragraphe surligné en partie', () => {
@@ -61,5 +61,22 @@ test('surlignages enregistrés pour un livre texte, supprimés avec le livre', a
   library.remove(id);
   assert.equal(library.highlight(a.id), null);
   assert.equal(library.deleteHighlight(a.id), false);
+  library.close();
+});
+
+test('style du surlignage : fond par défaut, souligné au choix', async () => {
+  const parts = H.segments('0123456789', 0, [hl(1, 0, 0, 0, 4), { ...hl(2, 0, 6, 0, 8, 'blue'), style: 'underline' }]);
+  assert.deepEqual(parts.filter((p) => p.color).map((p) => [p.text, p.style]), [['0123', 'background'], ['67', 'underline']]);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'renbook-hls-'));
+  const file = path.join(dir, 'livre.txt');
+  fs.writeFileSync(file, 'Un paragraphe.');
+  const library = new Library(path.join(dir, 'db.sqlite'), { readMetadata: async () => ({}) });
+  const id = (await library.importPaths([file])).added[0].id;
+  const a = library.addHighlight(id, { start: { block: 0, offset: 0 }, end: { block: 0, offset: 2 }, color: 'yellow' });
+  assert.equal(a.style, 'background');
+  const b = library.addHighlight(id, { start: { block: 0, offset: 3 }, end: { block: 0, offset: 5 }, color: 'green', style: 'underline' });
+  assert.equal(b.style, 'underline');
+  assert.equal(library.addHighlight(id, { start: { block: 0, offset: 0 }, end: { block: 0, offset: 2 }, color: 'green', style: 'gras' }), null);
+  assert.equal(library.updateHighlight(a.id, { style: 'underline' }).style, 'underline');
   library.close();
 });
