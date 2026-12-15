@@ -79,13 +79,15 @@ jobs:
           Get-Content release/SHA256SUMS.txt
 
       - name: Mettre l'installateur à disposition
+        if: ${{ !(startsWith(github.ref, 'refs/tags/v') || inputs.publier) }}
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: Renbook-Player-installateur-Windows
           path: |
             release/*.exe
             release/SHA256SUMS.txt
-          retention-days: 30
+          retention-days: 1
 
       # Publication sur GitHub Releases, d'où les mises à jour sont proposées dans Renbook Player :
       # étiquette « v1.2.3 », bouton « Run workflow » avec « publier » coché, ou version créée à la
@@ -114,3 +116,25 @@ jobs:
             gh release create $tag @files --target '${{ github.sha }}' --title "Renbook Player $version" --notes-file notes.md
           }
           if ($LASTEXITCODE -ne 0) { throw "Publication impossible" }
+
+  # Libère le quota de stockage du compte : supprime les artefacts des exécutions précédentes
+  # (l'installateur reste sur la page Releases) et les caches périmés, en gardant le plus récent
+  # de chaque clé.
+  nettoyage:
+    runs-on: ubuntu-24.04
+    needs: installateur
+    if: always()
+    permissions:
+      actions: write
+    steps:
+      - name: Supprimer les anciens artefacts et caches
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+        run: |
+          gh api "repos/$REPO/actions/artifacts?per_page=100" --jq ".artifacts[] | select(.workflow_run.id != $RUN) | .id" |
+            while read -r id; do gh api -X DELETE "repos/$REPO/actions/artifacts/$id" || true; done
+          gh api "repos/$REPO/actions/caches?per_page=100&sort=last_accessed_at&direction=desc" --jq '.actions_caches[] | "\(.key) \(.id)"' |
+            awk 'seen[$1]++ { print $2 }' |
+            while read -r id; do gh api -X DELETE "repos/$REPO/actions/caches/$id" || true; done
